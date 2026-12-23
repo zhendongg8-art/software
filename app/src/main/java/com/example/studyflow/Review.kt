@@ -1,0 +1,252 @@
+package com.example.studyflow
+
+import java.util.Locale
+import kotlin.math.max
+
+data class Mistake(
+    val id: String = newId(),
+    val courseId: String,
+    val topic: String,
+    val question: String,
+    val wrongAnswer: String = "",
+    val errorType: String = "",
+    val difficulty: String = "",
+    val cause: String = "",
+    val materialId: String = "",
+    val quote: String = "",
+    val reason: String = "手动添加",
+    val revoked: Boolean = false,
+    val at: Long = System.currentTimeMillis(),
+    val questionType: String = ""
+)
+
+data class PracticeAttempt(
+    val id: String = newId(),
+    val courseId: String,
+    val topic: String,
+    val questionId: String,
+    val answer: String,
+    val outcome: String,
+    val consulted: Boolean,
+    val feedback: String = "",
+    val quote: String = "",
+    val at: Long = System.currentTimeMillis()
+)
+
+data class TopicPreference(
+    val id: String, val courseId: String, val topic: String,
+    val importance: Int = 0, val weakness: Int = 0
+)
+
+data class StudyPlan(
+    val id: String,
+    val goal: String,
+    val minutes: Int,
+    val days: Int,
+    val start: Long,
+    val seedLevel: Int = 0,
+    val seedDepth: Int = 0,
+    val scope: String = "全部资料"
+)
+
+data class PlanSession(
+    val id: String,
+    val courseId: String,
+    val topic: String,
+    val date: Long,
+    val minutes: Int,
+    val reason: String,
+    val completedAt: Long? = null,
+    val topicId: String = ""
+)
+
+internal data class Topic(val name: String, val chapter: String, val courseId: String)
+internal data class Mastery(val verified: Int, val wrong: Int, val practiced: Int, val dueAt: Long?, val reason: String) {
+    val status: String get() = when {
+        wrong > 0 && verified == 0 -> "待巩固"
+        verified >= 2 -> "已验证巩固"
+        verified == 1 -> "已有一次独立验证"
+        practiced > 0 -> "已有练习记录"
+        else -> "待验证"
+    }
+}
+internal data class ReviewQuestion(
+    val id: String, val topic: String, val stem: String, val quote: String, val materialId: String,
+    val reason: String, val score: Double
+)
+internal data class ReviewSet(val questions: List<ReviewQuestion>, val missingTopics: Set<String>)
+
+internal object Review {
+    private const val DAY = 86_400_000L
+
+    fun topics(data: StudyData, courseId: String): List<Topic> {
+        val tagged = data.materials.filter { it.courseId == courseId && it.knowledge.isNotBlank() }
+            .map { Topic(it.knowledge.trim(), it.chapter, courseId) }
+        val fromMistakes = mistakes(data, courseId).map { Topic(it.topic, "", courseId) }
+        return (tagged + fromMistakes).filter { it.name.isNotBlank() }.distinctBy { key(it.name) }
+    }
+
+    fun mistakes(data: StudyData, courseId: String, includeRevoked: Boolean = false): List<Mistake> {
+        val materials = data.materials.associateBy(Material::id)
+        val cards = data.cards.filter { it.courseId == courseId }.associateBy(LearningCard::id)
+        val automatic = cards.values.flatMap { card ->
+            val material = materials[card.materialId]
+            card.attempts.filter { it.verdict == "retry" }.map { attempt ->
+                val source = card.sources.firstOrNull { Evidence.validQuote(it.text, attempt.quote) }
+                val quote = when {
+                    source != null -> attempt.quote
+                    Evidence.validQuote(card.source, attempt.quote) -> attempt.quote
+                    else -> card.source.take(500)
+                }
+                Mistake(id = attempt.id, courseId = courseId, topic = material?.knowledge.orEmpty().trim(),
+                    question = card.task.ifBlank { card.question }, wrongAnswer = attempt.answer, cause = attempt.feedback,
+                    materialId = source?.materialId ?: card.materialId, quote = quote,
+                    reason = "这次验证提示需要再试", revoked = card.revoked, at = attempt.at)
+            }
+        }
+        val overrides = data.mistakes.associateBy(Mistake::id)
+        val inferred = automatic.map { record ->
+            overrides[record.id]?.let { it.copy(revoked = it.revoked || record.revoked) } ?: record
+        }
+        val automaticIds = automatic.map(Mistake::id).toSet()
+        val recorded = data.mistakes.filter { it.courseId == courseId && it.id !in automaticIds }
+        return (inferred + recorded).filter { includeRevoked || !it.revoked }.sortedByDescending { it.at }
+    }
+
+    fun mastery(data: StudyData, topic: Topic): Mastery {
+        val name = key(topic.name)
+        val records = mistakes(data, topic.courseId).filter { key(it.topic) == name }
+        val wrong = records.size
+        val tagged = data.materials.filter { it.courseId == topic.courseId && key(it.knowledge) == name }.map { it.id }.toSet()
+        val attempts = data.cards.filter { !it.revoked && it.courseId == topic.courseId && it.materialId in tagged }
+            .flatMap { it.attempts }
+        val practice = data.practice.filter { it.courseId == topic.courseId && key(it.topic) == name }
+        val confirmed = attempts.filter { it.verdict == "supported" && !it.consultedAnswer && !it.assisted }.map(Attempt::at) +
+            practice.filter { it.outcome == "supported" && !it.consulted }.map(PracticeAttempt::at)
+        val latestMistake = records.maxOfOrNull { it.at } ?: 0L
+        var spaced = 0
+        var previous = 0L
+        for (time in confirmed.filter { it > latestMistake }.sorted()) {
+            if (spaced == 0 || time - previous >= DAY) {
+                previous = time
+                spaced++
+            }
+        }
+        val last = max(max(confirmed.maxOrNull() ?: 0L, latestMistake), practice.maxOfOrNull { it.at } ?: 0L)
+        val interval = when {
+            latestMistake > 0 && spaced == 0 -> 1
+            spaced >= 2 -> 7
+            spaced == 1 -> 3
+            else -> 1
+        }
+        val reason = when {
+            latestMistake > 0 && spaced == 0 -> "最近有需要巩固的作答，安排次日复习"
+            spaced >= 2 -> "已有间隔一天以上的独立验证，安排一周后复习"
+            spaced == 1 -> "已有独立验证，安排三天后复习"
+            last > 0 -> "已记录练习，安排次日复习"
+            else -> "积累一次作答后计算复习时间"
+        }
+        val scheduleKey = KnowledgeSchedule.key(topic.courseId, topic.name)
+        val schedule = data.spacedRepetition.firstOrNull { it.id == scheduleKey }
+        if (schedule == null) {
+            return Mastery(spaced, wrong, practice.size, last.takeIf { it > 0 }?.plus(interval * DAY), reason)
+        }
+        val fsrsReason = when {
+            schedule.status == "Learning" -> "FSRS 正在安排新知识的学习步骤"
+            schedule.status == "Relearning" -> "FSRS 根据错答安排巩固步骤"
+            else -> "FSRS 根据最近验证和记忆稳定性安排复习"
+        }
+        return Mastery(spaced, wrong, practice.size, schedule.due, fsrsReason)
+    }
+
+    fun generate(data: StudyData, courseId: String, include: Set<String>, exclude: Set<String>, count: Int, now: Long,
+                 heat: Map<String, Int> = emptyMap()): ReviewSet {
+        require(count in 1..20 && include.intersect(exclude).isEmpty() && include.size <= count)
+        val topics = topics(data, courseId).filter { key(it.name) !in exclude }
+        val topicByName = topics.associateBy { key(it.name) }
+        val materials = data.materials.filter { it.courseId == courseId }.associateBy(Material::id)
+        val records = mistakes(data, courseId)
+        val candidates = mutableListOf<ReviewQuestion>()
+        for ((name, topic) in topicByName) {
+            val topicMistakes = records.filter { key(it.topic) == name }
+            val mastery = mastery(data, topic)
+            val overdue = mastery.dueAt?.let { ((now - it).toDouble() / (7 * DAY) + 0.5).coerceIn(0.0, 1.0) } ?: 0.0
+            val preference = data.topicPreferences.firstOrNull { it.courseId == courseId && key(it.topic) == name }
+            val importance = (preference?.importance ?: 0) / 2.0
+            val weakness = (preference?.weakness ?: 0) / 2.0
+            val heatBand = heat[KnowledgeCatalog.publicTopic(topic.name)] ?: 0
+            val personalEvidence = topicMistakes.size.coerceAtMost(4) / 4.0 * 0.4 + overdue * 0.15
+            val contribution = minOf(heatBand / 3.0 * 0.2, personalEvidence * 0.5)
+            val score = personalEvidence + importance * 0.2 + contribution + weakness * 0.05
+            val reason = buildList {
+                add("错题 ${topicMistakes.size} 条")
+                if (importance > 0) add("章节重要度 ${preference?.importance}")
+                if (mastery.dueAt != null && now >= mastery.dueAt) add("已到复习时间")
+                if (weakness > 0) add("自评薄弱")
+                if (contribution > 0) add("群体难点热度")
+            }.joinToString(" · ")
+            topicMistakes.forEach { record ->
+                candidates += ReviewQuestion(record.id, topic.name, record.question, record.quote, record.materialId, reason, score)
+            }
+            data.cards.filter { card ->
+                !card.revoked && card.courseId == courseId && key(materials[card.materialId]?.knowledge.orEmpty()) == name &&
+                    card.task.isNotBlank() && topicMistakes.none { it.question == card.task && it.materialId == card.materialId }
+            }.forEach { card ->
+                candidates += ReviewQuestion(card.id, topic.name, card.task, card.source, card.materialId, reason, score)
+            }
+            if (candidates.none { key(it.topic) == name }) {
+                materials.values.firstOrNull { key(it.knowledge) == name && it.text.isNotBlank() }?.let { material ->
+                    val source = LocalRetrieval().chunks(material).firstOrNull()
+                    if (source != null) candidates += ReviewQuestion("material:${material.id}", topic.name,
+                        "用自己的话解释「${topic.name}」，举一个例子并指出一个容易混淆的地方。",
+                        source.text, material.id, reason, score)
+                }
+            }
+        }
+        val ranked = candidates.sortedWith(compareByDescending<ReviewQuestion> { it.score }.thenBy { it.id })
+            .distinctBy { Triple(key(it.topic), it.stem, it.materialId) }
+        val required = ranked.filter { key(it.topic) in include }.distinctBy { key(it.topic) }
+            .map { it.copy(reason = "你指定必出「${it.topic}」") }
+        val remaining = ranked.filter { candidate -> required.none { it.id == candidate.id } }
+        return ReviewSet(required + remaining.take(count - include.size), include - required.map { key(it.topic) }.toSet())
+    }
+
+    fun key(topic: String): String = topic.trim().lowercase(Locale.ROOT)
+
+    fun plan(data: StudyData, plan: StudyPlan, today: java.time.LocalDate): List<PlanSession> {
+        require(plan.goal.isNotBlank() && plan.minutes in 10..180 && plan.days in 1..28)
+        val preserved = data.planSessions.filter { it.courseId == plan.id && (it.completedAt != null || it.date < today.toEpochDay()) }
+        val completedDays = preserved.map(PlanSession::date).toSet()
+        val zone = java.time.ZoneId.systemDefault()
+        val deadline = java.time.LocalDate.ofEpochDay(plan.start).plusDays(plan.days.toLong())
+        val topics = topics(data, plan.id)
+        val evidence = topics.associateWith { mastery(data, it) }
+        val scheduled = preserved.filter { it.completedAt != null && it.topic.isNotBlank() }.groupBy(PlanSession::topic)
+            .mapValues { (_, sessions) -> sessions.maxOf { it.date } }.toMutableMap()
+        val firstDay = maxOf(today, java.time.LocalDate.ofEpochDay(plan.start))
+        val upcoming = generateSequence(firstDay) { it.plusDays(1) }.takeWhile { it < deadline }.mapNotNull { date ->
+            val day = date.toEpochDay()
+            if (day in completedDays) return@mapNotNull null
+            val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val available = topics.filter { topic -> scheduled[topic.name]?.let { day - it >= 2 } ?: true }
+            val topic = available.minWithOrNull(compareBy<Topic>(
+                { if (evidence[it]?.dueAt?.let { due -> due < end } == true) 0 else 1 },
+                { scheduled[it.name] ?: Long.MIN_VALUE },
+                { -(evidence[it]?.wrong ?: 0) },
+                { -(data.topicPreferences.firstOrNull { p -> p.courseId == plan.id && key(p.topic) == key(it.name) }?.importance ?: 0) },
+                { it.name }
+            ))
+            if (topic != null) scheduled[topic.name] = day
+            val due = topic?.let { evidence[it]?.dueAt }
+            val reason = when {
+                topic == null && topics.isEmpty() -> "围绕学习目标整理一段资料或补充一个知识点"
+                topic == null -> "整理今天的作答和错题，检查是否需要调整计划"
+                due != null && due < end -> "已到复习时间。回顾错因，再完成一次独立作答"
+                (evidence[topic]?.wrong ?: 0) > 0 -> "先回顾当前知识点的错误，再用自己的话说明关键步骤"
+                else -> "阅读关联资料，写下解释和一个易错点"
+            }
+            PlanSession(fingerprint("${plan.id}:$day"), plan.id, topic?.name.orEmpty(), day, plan.minutes, reason)
+        }.toList()
+        return (preserved + upcoming).sortedBy(PlanSession::date)
+    }
+}
