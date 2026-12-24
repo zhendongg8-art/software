@@ -68,7 +68,7 @@ internal object TodayFlowQueue {
         }
 
         // 1. 今日计划任务（最高优先，且必须在当天完成）
-        data.planSessions.filter { it.date == day && it.completedAt == null }.sortedBy { it.id }.forEach { session ->
+        data.planSessions.filter { it.date == day && it.completedAt == null && it.kind == LEARNING_PLAN }.sortedBy { it.id }.forEach { session ->
             val topicId = session.topicId.ifBlank {
                 data.studyOutline.firstOrNull {
                     it.courseId == session.courseId && Review.key(it.title) == Review.key(session.topic)

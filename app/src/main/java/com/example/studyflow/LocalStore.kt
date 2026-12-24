@@ -26,7 +26,7 @@ object StateCodec {
     private fun source(j: JSONObject) = SourceRef(j.getString("material"), j.getString("title"), j.getString("version"),
         j.getInt("paragraph"), j.getInt("start"), j.getInt("end"), j.getString("text"))
     fun encode(d: StudyData): String = JSONObject().apply {
-        put("version", 4); put("selected", d.selected); put("draft", d.draft)
+        put("version", 5); put("selected", d.selected); put("draft", d.draft)
         put("studyOutline", d.studyOutline.json(LearningStateCodec::outline))
         put("learningIssues", d.learningIssues.json(LearningStateCodec::issue))
         put("topicProgress", d.topicProgress.json(LearningStateCodec::progress))
@@ -82,10 +82,14 @@ object StateCodec {
             .put("minutes", item.minutes).put("days", item.days).put("start", item.start).put("scope", item.scope).apply {
                 if (item.seedLevel > 0) put("seedLevel", item.seedLevel)
                 if (item.seedDepth > 0) put("seedDepth", item.seedDepth)
+                if (item.courseId.isNotBlank()) put("course", item.courseId)
+                if (item.kind != LEARNING_PLAN) put("kind", item.kind)
             } })
         put("planSessions", d.planSessions.json { item -> JSONObject().put("id", item.id).put("course", item.courseId)
             .put("topic", item.topic).put("date", item.date).put("minutes", item.minutes).put("reason", item.reason)
-            .put("completedAt", item.completedAt ?: JSONObject.NULL).put("topicId", item.topicId) })
+            .put("completedAt", item.completedAt ?: JSONObject.NULL).put("topicId", item.topicId).apply {
+                if (item.kind != LEARNING_PLAN) put("kind", item.kind)
+            } })
         put("interruptions", d.interruptions.takeLast(50).json { item -> JSONObject().put("id", item.id)
             .put("at", item.at).put("response", item.response.name).put("signals", JSONArray(item.signals.map { it.name })) })
         put("tutoring", d.tutoring.json(TutoringProtocol::encode))
@@ -97,7 +101,7 @@ object StateCodec {
     }.toString()
     fun decode(raw: String): StudyData {
         val j = JSONObject(raw)
-        require(j.optInt("version") in 1..4) { "数据版本无法读取，请保留应用数据并联系开发者。" }
+        require(j.optInt("version") in 1..5) { "数据版本无法读取，请保留应用数据并联系开发者。" }
         return StudyData(
             studyOutline = j.optJSONArray("studyOutline")?.readItems(LearningStateCodec::outline).orEmpty(),
             learningIssues = j.optJSONArray("learningIssues")?.readItems(LearningStateCodec::issue).orEmpty(),
@@ -156,11 +160,13 @@ object StateCodec {
             ) }.orEmpty(),
             plans = j.optJSONArray("plans")?.readItems { item -> StudyPlan(
                 item.getString("id"), item.getString("goal"), item.getInt("minutes"), item.getInt("days"), item.getLong("start"),
-                item.optInt("seedLevel"), item.optInt("seedDepth"), item.optString("scope", "全部资料")
+                item.optInt("seedLevel"), item.optInt("seedDepth"), item.optString("scope", "全部资料"),
+                item.optString("course", ""), item.optString("kind", LEARNING_PLAN).ifBlank { LEARNING_PLAN }
             ) }.orEmpty(),
             planSessions = j.optJSONArray("planSessions")?.readItems { item -> PlanSession(
                 item.getString("id"), item.getString("course"), item.getString("topic"), item.getLong("date"),
-                item.getInt("minutes"), item.getString("reason"), if (item.isNull("completedAt")) null else item.getLong("completedAt"), item.optString("topicId")
+                item.getInt("minutes"), item.getString("reason"), if (item.isNull("completedAt")) null else item.getLong("completedAt"),
+                item.optString("topicId"), item.optString("kind", LEARNING_PLAN).ifBlank { LEARNING_PLAN }
             ) }.orEmpty(),
             interruptions = j.optJSONArray("interruptions")?.readItems { item ->
                 val signals = item.getJSONArray("signals")

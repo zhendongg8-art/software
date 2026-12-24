@@ -60,6 +60,7 @@ internal val mainDestinations = setOf("学习", "我的课程", "复习", "资�
 
 @Composable internal fun DashboardScreen(vm: StudyModel, onCapture: () -> Unit) {
     val data = vm.data
+    val reviewQueue = remember(data, vm.learningDate) { ReviewQueue.build(data, vm.learningDate) }
     val recent = data.materials.find { it.id == data.selected && !it.archived }
         ?: data.materials.filter { !it.archived && it.knowledge.isNotBlank() }.maxByOrNull { it.updated }
     LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -78,7 +79,7 @@ internal val mainDestinations = setOf("学习", "我的课程", "复习", "资�
             } else {
                 val topicId = DailyLearning.topicId(recent)
                 val planId = data.planSessions.firstOrNull {
-                    it.courseId == recent.courseId && it.topicId == topicId &&
+                    it.kind == LEARNING_PLAN && it.courseId == recent.courseId && it.topicId == topicId &&
                         it.date == vm.learningDate.toEpochDay() && it.completedAt == null
                 }?.id.orEmpty()
                 vm.openLearningFlow(recent.id, topicId, planId)
@@ -97,7 +98,11 @@ internal val mainDestinations = setOf("学习", "我的课程", "复习", "资�
                 else vm.inform("今天没有待学习的内容，队列已清空。")
             }
         }
-        item { DesignLink("今日复习", "${Evidence.pending(data.cards).size} 项内容还需练习", StudySymbol.Review) { vm.page = "复习" } }
+        item {
+            val summary = if (reviewQueue.isEmpty()) "今日已完成" else
+                "${reviewQueue.size} 项 · 到期 ${reviewQueue.count { it.kind == ReviewKind.DUE }} · 待验证 ${reviewQueue.count { it.kind == ReviewKind.PENDING }}"
+            DesignLink("今日复习", summary, StudySymbol.Review) { vm.page = "复习" }
+        }
         item { SectionHeading("快捷入口") }
         item { DesignLink("添加材料", "文件 · 拍照 · 录音", StudySymbol.Add, onCapture) }
         item { DesignLink("错题本", "还没弄懂 · 我的错题", StudySymbol.Library) { vm.page = "资料" } }

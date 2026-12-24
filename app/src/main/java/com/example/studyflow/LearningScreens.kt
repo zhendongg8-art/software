@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -197,7 +198,7 @@ import java.time.LocalDate
                     ?: vm.data.materials.firstOrNull { it.courseId == TongjiCatalog.courseId && DailyLearning.topicId(it) == point.id }?.id
                 val done = DailyLearning.done(vm.data, TongjiCatalog.courseId, point.id)
                 val planId = vm.data.planSessions.firstOrNull {
-                    it.courseId == TongjiCatalog.courseId && it.topicId == point.id &&
+                    it.kind == LEARNING_PLAN && it.courseId == TongjiCatalog.courseId && it.topicId == point.id &&
                         it.date == vm.learningDate.toEpochDay() && it.completedAt == null
                 }?.id.orEmpty()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -272,7 +273,9 @@ import java.time.LocalDate
 
 @Composable internal fun TodayArrangement(vm: StudyModel, courseId: String = TongjiCatalog.courseId) {
     val today = vm.learningDate.toEpochDay()
-    val sessions = vm.data.planSessions.filter { it.courseId == courseId && it.date == today && it.topicId.isNotBlank() }
+    val sessions = vm.data.planSessions.filter {
+        it.kind == LEARNING_PLAN && it.courseId == courseId && it.date == today && it.topicId.isNotBlank()
+    }
     val completed = sessions.count { it.completedAt != null }
     StudyInfoCard(Modifier.fillMaxWidth()) {
         Text("今日安排", style = MaterialTheme.typography.titleLarge)
@@ -351,7 +354,7 @@ import java.time.LocalDate
                 it.courseId == courseId && DailyLearning.topicId(it) == entry.topicId && !it.archived
             }
             val planId = vm.data.planSessions.firstOrNull {
-                it.courseId == courseId && it.topicId == entry.topicId &&
+                it.kind == LEARNING_PLAN && it.courseId == courseId && it.topicId == entry.topicId &&
                     it.date == vm.learningDate.toEpochDay() && it.completedAt == null
             }?.id.orEmpty()
             StudyInfoCard(Modifier.fillMaxWidth()) {
@@ -405,7 +408,7 @@ import java.time.LocalDate
     val topicId = DailyLearning.topicId(material)
     val done = DailyLearning.done(vm.data, material.courseId, topicId)
     val planId = vm.data.planSessions.firstOrNull {
-        it.courseId == material.courseId && it.topicId == topicId &&
+        it.kind == LEARNING_PLAN && it.courseId == material.courseId && it.topicId == topicId &&
             it.date == vm.learningDate.toEpochDay() && it.completedAt == null
     }?.id.orEmpty()
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

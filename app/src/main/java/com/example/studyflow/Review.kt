@@ -38,6 +38,9 @@ data class TopicPreference(
     val importance: Int = 0, val weakness: Int = 0
 )
 
+internal const val LEARNING_PLAN = "learning"
+internal const val REVIEW_PLAN = "review"
+
 data class StudyPlan(
     val id: String,
     val goal: String,
@@ -46,7 +49,10 @@ data class StudyPlan(
     val start: Long,
     val seedLevel: Int = 0,
     val seedDepth: Int = 0,
-    val scope: String = "全部资料"
+    val scope: String = "全部资料",
+    /** 学习计划沿用课程 id 作为计划 id；复习计划另存，避免覆盖学习计划。 */
+    val courseId: String = "",
+    val kind: String = LEARNING_PLAN
 )
 
 data class PlanSession(
@@ -57,7 +63,8 @@ data class PlanSession(
     val minutes: Int,
     val reason: String,
     val completedAt: Long? = null,
-    val topicId: String = ""
+    val topicId: String = "",
+    val kind: String = LEARNING_PLAN
 )
 
 internal data class Topic(val name: String, val chapter: String, val courseId: String)
@@ -215,11 +222,14 @@ internal object Review {
 
     fun plan(data: StudyData, plan: StudyPlan, today: java.time.LocalDate): List<PlanSession> {
         require(plan.goal.isNotBlank() && plan.minutes in 10..180 && plan.days in 1..28)
-        val preserved = data.planSessions.filter { it.courseId == plan.id && (it.completedAt != null || it.date < today.toEpochDay()) }
+        val courseId = plan.courseId.ifBlank { plan.id }
+        val preserved = data.planSessions.filter {
+            it.courseId == courseId && it.kind == plan.kind && (it.completedAt != null || it.date < today.toEpochDay())
+        }
         val completedDays = preserved.map(PlanSession::date).toSet()
         val zone = java.time.ZoneId.systemDefault()
         val deadline = java.time.LocalDate.ofEpochDay(plan.start).plusDays(plan.days.toLong())
-        val topics = topics(data, plan.id)
+        val topics = topics(data, courseId)
         val evidence = topics.associateWith { mastery(data, it) }
         val scheduled = preserved.filter { it.completedAt != null && it.topic.isNotBlank() }.groupBy(PlanSession::topic)
             .mapValues { (_, sessions) -> sessions.maxOf { it.date } }.toMutableMap()
@@ -233,7 +243,7 @@ internal object Review {
                 { if (evidence[it]?.dueAt?.let { due -> due < end } == true) 0 else 1 },
                 { scheduled[it.name] ?: Long.MIN_VALUE },
                 { -(evidence[it]?.wrong ?: 0) },
-                { -(data.topicPreferences.firstOrNull { p -> p.courseId == plan.id && key(p.topic) == key(it.name) }?.importance ?: 0) },
+                { -(data.topicPreferences.firstOrNull { p -> p.courseId == courseId && key(p.topic) == key(it.name) }?.importance ?: 0) },
                 { it.name }
             ))
             if (topic != null) scheduled[topic.name] = day
@@ -245,8 +255,30 @@ internal object Review {
                 (evidence[topic]?.wrong ?: 0) > 0 -> "先回顾当前知识点的错误，再用自己的话说明关键步骤"
                 else -> "阅读关联资料，写下解释和一个易错点"
             }
-            PlanSession(fingerprint("${plan.id}:$day"), plan.id, topic?.name.orEmpty(), day, plan.minutes, reason)
+            PlanSession(fingerprint("${plan.id}:$day"), courseId, topic?.name.orEmpty(), day, plan.minutes, reason,
+                topicId = topic?.let { topicIdFor(data, courseId, it.name) }.orEmpty(), kind = plan.kind)
         }.toList()
         return (preserved + upcoming).sortedBy(PlanSession::date)
+    }
+
+    /** 稳定的话题标识：同一课程内同一知识点在核对、资料简化和复习计划中使用同一 key。 */
+    fun topicIdFor(data: StudyData, courseId: String, topic: String): String {
+        val material = data.materials.firstOrNull {
+            it.courseId == courseId && key(it.knowledge) == key(topic) && it.knowledgeId.isNotBlank()
+        }
+        return material?.knowledgeId?.takeIf { it.isNotBlank() } ?: key(topic)
+    }
+
+    /** 一次独立复习答对后，关闭当天的复习计划任务；学习计划不受影响。 */
+    fun completeReviewPlan(data: StudyData, courseId: String, topic: String, today: java.time.LocalDate, now: Long): StudyData {
+        val subject = key(topic)
+        val day = today.toEpochDay()
+        val sessions = data.planSessions.map { session ->
+            if (session.kind == REVIEW_PLAN && session.courseId == courseId && session.date == day &&
+                session.completedAt == null && (key(session.topic) == subject || session.topicId == topicIdFor(data, courseId, topic))) {
+                session.copy(completedAt = now)
+            } else session
+        }
+        return data.copy(planSessions = sessions)
     }
 }

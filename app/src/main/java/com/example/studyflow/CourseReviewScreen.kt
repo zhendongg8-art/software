@@ -1,7 +1,7 @@
 package com.example.studyflow
 
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -10,10 +10,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
-import java.time.LocalDate
+import java.util.Locale
+
+private fun reviewDay(time: Long): String = SimpleDateFormat("MM月dd日", Locale.CHINA).format(Date(time))
 
 @Composable
 internal fun CourseReviewScreen(vm: StudyModel, courseId: String, tab: String) {
@@ -24,87 +27,134 @@ internal fun CourseReviewScreen(vm: StudyModel, courseId: String, tab: String) {
     }
     val data = vm.data
     val topics = remember(data, courseId) { Review.topics(data, courseId) }
+    val queue = remember(data, courseId, vm.learningDate) { ReviewQueue.build(data, vm.learningDate, courseId) }
     var editing by remember(courseId) { mutableStateOf<Mistake?>(null) }
     var source by remember(courseId) { mutableStateOf<Pair<String, String>?>(null) }
     var showRevoked by rememberSaveable(courseId) { mutableStateOf(false) }
     var merging by remember(courseId) { mutableStateOf<Mistake?>(null) }
     var preference by remember(courseId) { mutableStateOf<Topic?>(null) }
     var showExamPaper by remember(courseId) { mutableStateOf(false) }
+    var masteryTopic by remember(courseId) { mutableStateOf<Topic?>(null) }
+    var query by rememberSaveable(courseId) { mutableStateOf("") }
     val allMistakes = remember(data, courseId) { Review.mistakes(data, courseId, includeRevoked = true) }
-    LaunchedEffect(courseId, tab, vm.shareDifficulty) { if (tab == "复习出题" && vm.shareDifficulty) vm.refreshDifficulty() }
-    LazyColumn(Modifier.widthIn(max = 850.dp).fillMaxSize(), contentPadding = PaddingValues(22.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Text(course.name, style = MaterialTheme.typography.headlineSmall)
+    LaunchedEffect(courseId, tab, vm.shareDifficulty) { if (tab == "课程复习" && vm.shareDifficulty) vm.refreshDifficulty() }
+    val plan = data.plans.firstOrNull { it.kind == REVIEW_PLAN && it.courseId == courseId }
+    val planSessions = data.planSessions.filter { it.kind == REVIEW_PLAN && it.courseId == courseId }
+    Column(Modifier.widthIn(max = 850.dp).fillMaxSize()) {
+        Column(Modifier.padding(start = 22.dp, top = 16.dp, end = 22.dp)) {
+            Text(course.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             PrimaryTabRow(selectedTabIndex = reviewTabs.indexOf(tab).coerceAtLeast(0)) {
                 reviewTabs.forEach { name ->
                     Tab(selected = tab == name, onClick = { vm.page = name }, text = {
                         Text(when (name) {
+                            "课程复习" -> "复习"
+                            "掌握度" -> "掌握度"
                             "错题本" -> "错题"
-                            "掌握度" -> "学习进度"
-                            "复习出题" -> "出题"
-                            else -> "计划"
+                            else -> name
                         }, maxLines = 1)
                     })
                 }
             }
         }
-        when (tab) {
-            "错题本" -> {
-                val visible = allMistakes.filter { it.revoked == showRevoked }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StudyButton(onClick = { editing = Mistake(courseId = courseId, topic = "", question = "") }) { Text("添加错题") }
-                        FilterChip(showRevoked, { showRevoked = !showRevoked }, { Text("已删") })
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            when (tab) {
+                "课程复习" -> {
+                    item {
+                        val dueCount = queue.count { it.kind == ReviewKind.DUE }
+                        val mistakeTopics = queue.count { it.kind == ReviewKind.MISTAKE || it.mistakeCount > 0 }
+                        val pendingCount = queue.count { it.kind == ReviewKind.PENDING || it.pendingCount > 0 }
+                        StudyInfoCard(Modifier.fillMaxWidth(), featured = true) {
+                            Text("本课程复习", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                            Text(if (queue.isEmpty()) "今天没有到期或待巩固的复习内容。"
+                                else "${queue.size} 项 · 到期 $dueCount · 错题 $mistakeTopics · 待验证 $pendingCount",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            StudyButton(modifier = Modifier.fillMaxWidth(), enabled = queue.isNotEmpty(),
+                                onClick = { vm.startReviewSession(courseId) }) { Text("开始复习") }
+                        }
+                    }
+                    item {
+                        DesignLink("复习计划",
+                            plan?.let {
+                                val sessions = planSessions.filter { it.date == vm.learningDate.toEpochDay() }
+                                "每日 ${it.minutes} 分钟 · 今日 ${sessions.count { s -> s.completedAt == null }}/${sessions.size} 项"
+                            } ?: "还没有按到期与薄弱点安排的复习计划",
+                            StudySymbol.History) { vm.page = "复习计划" }
+                    }
+                    item {
+                        StudyOutlinedButton(onClick = { showExamPaper = true }) { Text("样卷分析与出卷建议") }
+                    }
+                    item {
+                        StudyFold("自选题组", "需要额外练习时，再按重要度、必出和排除自定义出题") {
+                            PracticePanel(vm, courseId, topics) { source = it }
+                        }
                     }
                 }
-                if (visible.isEmpty()) item { Text("暂无错题") }
-                items(visible, key = Mistake::id) { mistake ->
-                    val topic = topics.firstOrNull { Review.key(it.name) == Review.key(mistake.topic) }
-                    ElevatedCard {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(mistake.question, style = MaterialTheme.typography.titleMedium)
-                            Text(listOf(mistake.topic.ifBlank { "待关联知识点" }, mistake.errorType, mistake.difficulty, mistake.reason)
-                                .filter(String::isNotBlank).joinToString(" · "))
-                            if (mistake.wrongAnswer.isNotBlank()) Text("原作答  ${mistake.wrongAnswer}")
-                            if (mistake.cause.isNotBlank()) Text("错因  ${mistake.cause}")
-                            if (topic != null) Text("${simpleStatus(Review.mastery(data, topic).status)} · 相关复习 ${data.practice.count {
-                                it.courseId == courseId && it.questionId == mistake.id
-                            }} 次", style = MaterialTheme.typography.bodySmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (mistake.quote.isNotBlank() || mistake.materialId.isNotBlank())
-                                    StudyTextButton(onClick = { source = mistake.materialId to mistake.quote }) { Text("出处") }
-                                StudyTextButton(onClick = { editing = mistake }) { Text("编辑") }
-                                if (!mistake.revoked && visible.count { Review.key(it.topic) == Review.key(mistake.topic) } > 1)
-                                    StudyTextButton(onClick = { merging = mistake }) { Text("合并") }
-                                StudyTextButton(onClick = { vm.saveMistake(mistake.copy(revoked = !mistake.revoked)) }) {
-                                    Text(if (mistake.revoked) "恢复" else "撤销")
+                "掌握度" -> {
+                    if (topics.isEmpty()) item {
+                        Text("先为课程材料关联知识点，或在错题本添加知识点。")
+                    }
+                    topics.groupBy { it.chapter.ifBlank { "未分章节" } }.forEach { (chapter, entries) ->
+                        item(key = "chapter:$chapter") {
+                            Text(chapter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        items(entries, key = { Review.key(it.name) }) { topic ->
+                            MasteryTopicCard(vm, data, courseId, topic,
+                                onCheck = { masteryTopic = topic },
+                                onPreference = { preference = topic })
+                        }
+                    }
+                }
+                else -> {
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudyButton(onClick = { editing = Mistake(courseId = courseId, topic = "", question = "") }) { Text("添加错题") }
+                            FilterChip(showRevoked, { showRevoked = !showRevoked }, { Text("已删") })
+                        }
+                    }
+                    item {
+                        OutlinedTextField(query, { query = it.take(120) }, label = { Text("搜索题目、知识点或错因") },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    }
+                    val visible = allMistakes.filter {
+                        it.revoked == showRevoked && (query.isBlank() || (it.question + it.topic + it.cause).contains(query, true))
+                    }
+                    if (visible.isEmpty()) item {
+                        Text(if (showRevoked) "暂无已删错题" else if (query.isBlank()) "暂无错题" else "没有匹配的错题")
+                    }
+                    items(visible, key = Mistake::id) { mistake ->
+                        val topic = topics.firstOrNull { Review.key(it.name) == Review.key(mistake.topic) }
+                        ElevatedCard {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text(mistake.question, style = MaterialTheme.typography.titleMedium)
+                                Text(listOf(mistake.topic.ifBlank { "待关联知识点" }, mistake.errorType, mistake.difficulty, mistake.reason)
+                                    .filter(String::isNotBlank).joinToString(" · "))
+                                if (mistake.wrongAnswer.isNotBlank()) Text("原作答  ${mistake.wrongAnswer}")
+                                if (mistake.cause.isNotBlank()) Text("错因  ${mistake.cause}")
+                                if (topic != null) Text("${Review.mastery(data, topic).status} · 相关复习 ${data.practice.count {
+                                    it.courseId == courseId && it.questionId == mistake.id
+                                }} 次", style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (!mistake.revoked && mistake.topic.isNotBlank()) {
+                                        StudyTextButton(onClick = { vm.startReviewSession(courseId, mistake.topic) }) { Text("去巩固") }
+                                    }
+                                    if (mistake.quote.isNotBlank() || mistake.materialId.isNotBlank())
+                                        StudyTextButton(onClick = { source = mistake.materialId to mistake.quote }) { Text("出处") }
+                                    StudyTextButton(onClick = { editing = mistake }) { Text("编辑") }
+                                    if (!mistake.revoked && visible.count { Review.key(it.topic) == Review.key(mistake.topic) } > 1)
+                                        StudyTextButton(onClick = { merging = mistake }) { Text("合并") }
+                                    StudyTextButton(onClick = { vm.saveMistake(mistake.copy(revoked = !mistake.revoked)) }) {
+                                        Text(if (mistake.revoked) "恢复" else "撤销")
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            "掌握度" -> {
-                if (topics.isEmpty()) item { Text("先为课程材料关联知识点，或在错题本添加知识点。") }
-                items(topics, key = { Review.key(it.name) }) { topic ->
-                    val material = data.materials.firstOrNull { it.courseId == courseId && it.knowledge == topic.name }
-                    val done = material?.let { DailyLearning.done(data, courseId, DailyLearning.topicId(it)) } == true
-                    ElevatedCard {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(topic.name, style = MaterialTheme.typography.titleMedium)
-                            Text(if (done) "已完成" else "待学习")
-                            StudyTextButton(onClick = { preference = topic }) { Text("设置重要度与自评") }
-                        }
-                    }
-                }
-            }
-            else -> {
-                item { StudyOutlinedButton(onClick = { showExamPaper = true }) { Text("样卷分析与出卷建议") } }
-                item { PracticePanel(vm, courseId, topics) { source = it } }
-            }
         }
     }
+    masteryTopic?.let { topic -> ReviewMasteryDialog(vm, courseId, topic) { masteryTopic = null } }
     editing?.let { mistake -> EditMistake(mistake, { editing = null }) { edited -> vm.saveMistake(edited); editing = null } }
     merging?.let { primary ->
         val candidates = allMistakes.filter { !it.revoked && it.id != primary.id && Review.key(it.topic) == Review.key(primary.topic) }
@@ -140,6 +190,32 @@ internal fun CourseReviewScreen(vm: StudyModel, courseId: String, tab: String) {
             text = { Text(quote.ifBlank { "请打开材料查看原文。" }, Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) },
             confirmButton = { if (material != null) TextButton(onClick = { source = null; vm.select(id) }) { Text("打开材料") } },
             dismissButton = { TextButton(onClick = { source = null }) { Text("关闭") } })
+    }
+}
+
+@Composable
+private fun MasteryTopicCard(vm: StudyModel, data: StudyData, courseId: String, topic: Topic,
+                            onCheck: () -> Unit, onPreference: () -> Unit) {
+    val mastery = Review.mastery(data, topic)
+    val confirmed = data.reviewSimplifications.firstOrNull {
+        it.courseId == courseId && it.topicId == Review.key(topic.name) && it.confirmedByUser
+    }
+    StudyInfoCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(topic.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(mastery.status + (mastery.dueAt?.let { " · 下次 ${reviewDay(it)}" } ?: ""),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("独立验证 ${mastery.verified} 次 · 错题 ${mastery.wrong} 条",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (confirmed != null) Text(if (confirmed.mastered) "已确认：只显示简化要点" else "已确认：显示详细扩展",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            StudyTextButton(onClick = onCheck) { Text("核对掌握") }
+            StudyTextButton(onClick = onPreference) { Text("设置重要度与自评") }
+        }
     }
 }
 
