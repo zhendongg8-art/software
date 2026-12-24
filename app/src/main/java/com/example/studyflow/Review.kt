@@ -68,8 +68,11 @@ data class PlanSession(
 )
 
 internal data class Topic(val name: String, val chapter: String, val courseId: String)
-internal data class Mastery(val verified: Int, val wrong: Int, val practiced: Int, val dueAt: Long?, val reason: String) {
-    val status: String get() = when {
+internal data class Mastery(
+    val verified: Int, val wrong: Int, val practiced: Int, val dueAt: Long?, val reason: String,
+    val statusOverride: String? = null
+) {
+    val status: String get() = statusOverride ?: when {
         wrong > 0 && verified == 0 -> "待巩固"
         verified >= 2 -> "已验证巩固"
         verified == 1 -> "已有一次独立验证"
@@ -163,7 +166,15 @@ internal object Review {
             schedule.status == "Relearning" -> "FSRS 根据错答安排巩固步骤"
             else -> "FSRS 根据最近验证和记忆稳定性安排复习"
         }
-        return Mastery(spaced, wrong, practice.size, schedule.due, fsrsReason)
+        // FSRS 已存在时，到期时间和掌握状态都以 FSRS 为唯一来源，避免旧兜底状态与重学状态冲突。
+        val fsrsStatus = when {
+            schedule.status == "Relearning" -> "待巩固"
+            schedule.verifiedStreak >= 2 -> "已验证巩固"
+            schedule.verifiedStreak == 1 -> "已有一次独立验证"
+            schedule.reps > 0 -> "已有练习记录"
+            else -> "待验证"
+        }
+        return Mastery(schedule.verifiedStreak, wrong, practice.size, schedule.due, fsrsReason, fsrsStatus)
     }
 
     fun generate(data: StudyData, courseId: String, include: Set<String>, exclude: Set<String>, count: Int, now: Long,

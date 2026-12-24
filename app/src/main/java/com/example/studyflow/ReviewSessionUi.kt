@@ -124,7 +124,7 @@ internal fun ReviewSessionDialog(vm: StudyModel) {
                     Text("自评只保留本次练习记录，不会被当作独立掌握。", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (due != null && result.outcome != "self_report") {
+                if (due != null && result.outcome in setOf("supported", "retry")) {
                     Text("下次复习：${reviewDay(due)}", style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.primary)
                 }

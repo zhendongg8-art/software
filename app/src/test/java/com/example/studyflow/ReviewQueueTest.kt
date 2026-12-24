@@ -43,6 +43,16 @@ class ReviewQueueTest {
         assertEquals("queue-material", queue.single().materialId)
     }
 
+    @Test fun futureDueSchedulesStayOutOfTodayQueue() {
+        val other = Material(id = "tree-material", title = "树", text = "根节点没有父节点。",
+            courseId = course.id, knowledge = "树")
+        val data = StudyData(courses = listOf(course), materials = listOf(material, other),
+            cards = listOf(card), spacedRepetition = listOf(due("树", at(8) + 2 * 86_400_000L)))
+        val queue = ReviewQueue.build(data, today)
+        assertTrue(queue.none { it.topic == "树" })
+        assertTrue(queue.any { it.topic == "队列" })
+    }
+
     @Test fun reviewPlanIsThePrimaryQueueReasonAndOnlyItsOwnSessionCompletes() {
         val reviewSession = PlanSession(
             "plan-review-1", course.id, "队列", today.toEpochDay(), 15, "今日复习计划",

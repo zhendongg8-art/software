@@ -26,7 +26,7 @@ internal fun ReviewMasteryDialog(vm: StudyModel, courseId: String, topic: Topic,
     val mastery = Review.mastery(vm.data, topic)
     var editing by rememberSaveable(courseId, topicId) { mutableStateOf(record?.confirmedByUser != true) }
     var selfKnown by rememberSaveable(courseId, topicId) { mutableStateOf(record?.mastered == true) }
-    val locked = record?.confirmedByUser == true && !editing
+    val confirmed = if (!editing) record?.takeIf { it.confirmedByUser } else null
 
     AlertDialog(onDismissRequest = dismiss, title = { Text(topic.name) }, text = {
         Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState()),
@@ -37,20 +37,20 @@ internal fun ReviewMasteryDialog(vm: StudyModel, courseId: String, topic: Topic,
             Text("独立验证 ${mastery.verified} 次 · 错题 ${mastery.wrong} 条", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider()
-            if (locked && record != null) {
-                val mastered = record.mastered
+            if (confirmed != null) {
+                val mastered = confirmed.mastered
                 Text(if (mastered) "双方确认：已掌握" else "双方确认：还没掌握",
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                if (record.aiVerdict.isNotBlank()) Text("AI 参考：${record.aiVerdict}",
+                if (confirmed.aiVerdict.isNotBlank()) Text("AI 参考：${confirmed.aiVerdict}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (mastered) {
                     Text("后续只显示简化要点，正文不展示原文。", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(record.simplified.ifBlank { "简化要点尚未生成，请重新自检。" }, style = MaterialTheme.typography.bodyLarge)
+                    Text(confirmed.simplified.ifBlank { "简化要点尚未生成，请重新自检。" }, style = MaterialTheme.typography.bodyLarge)
                 } else {
                     Text("下列材料在原文基础上扩展，并给出一个不附答案的变式。", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(record.expanded.ifBlank { "扩展材料尚未生成，请重新自检。" }, style = MaterialTheme.typography.bodyLarge)
+                    Text(confirmed.expanded.ifBlank { "扩展材料尚未生成，请重新自检。" }, style = MaterialTheme.typography.bodyLarge)
                 }
                 StudyTextButton(onClick = { editing = true }) { Text("重新自检") }
             } else {
@@ -85,14 +85,17 @@ internal fun ReviewMasteryDialog(vm: StudyModel, courseId: String, topic: Topic,
                     StudyFold("查看原文依据", "生成简化/扩展时会使用这段原文") {
                         Text(source.take(4000), style = MaterialTheme.typography.bodySmall)
                     }
+                    val hasAiReference = record?.aiVerdict?.isNotBlank() == true
+                    if (!hasAiReference) Text("先让 AI 参考判断，再确认掌握结论；AI 未返回时不会锁定。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     StudyButton(modifier = Modifier.fillMaxWidth(),
-                        enabled = vm.busy.isBlank() && vm.canUseModel, onClick = {
+                        enabled = vm.busy.isBlank() && vm.canUseModel && hasAiReference, onClick = {
                             editing = false
                             vm.generateReviewMaterial(courseId, topicId, topic.name, source, mastered = true,
                                 aiVerdict = record?.aiVerdict.orEmpty(), confirmedByUser = true)
                         }) { Text("我已掌握，生成并确认简化要点") }
                     StudyOutlinedButton(modifier = Modifier.fillMaxWidth(),
-                        enabled = vm.busy.isBlank() && vm.canUseModel, onClick = {
+                        enabled = vm.busy.isBlank() && vm.canUseModel && hasAiReference, onClick = {
                             editing = false
                             vm.generateReviewMaterial(courseId, topicId, topic.name, source, mastered = false,
                                 aiVerdict = record?.aiVerdict.orEmpty(), confirmedByUser = true)

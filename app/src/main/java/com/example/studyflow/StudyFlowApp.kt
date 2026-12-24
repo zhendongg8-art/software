@@ -191,7 +191,7 @@ fun StudyFlowApp(vm: StudyModel) {
                             val selected = vm.page == page ||
                                 (page == "我的课程" && vm.page in setOf("课程详情", "课程来源", "课程目录", "入口", "计划总览", "资料收集", "归纳进程", "资料")) ||
                                 (page == "学习" && vm.page in setOf("材料", "历史记录")) ||
-                                (page == "复习" && vm.page in setOf("复习记录", "复习计划") + reviewTabs)
+                                (page == "复习" && vm.page in setOf("复习记录", "复习计划", "错题总览") + reviewTabs)
                             NavigationBarItem(selected = selected,
                                 onClick = {
                                     if (page == "我的课程" && vm.page == "我的课程") vm.resetCourseCatalog()
@@ -972,9 +972,9 @@ fun StudyFlowApp(vm: StudyModel) {
                     Text("复习计划", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text("按到期和薄弱点安排", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                StudyInfoCard(Modifier.weight(1f), onClick = { vm.page = "资料" }) {
+                StudyInfoCard(Modifier.weight(1f), onClick = { vm.page = "错题总览" }) {
                     Text("错题本", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text("查看错因和出处", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("按课程去巩固", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

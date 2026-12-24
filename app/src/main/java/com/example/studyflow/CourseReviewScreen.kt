@@ -306,7 +306,7 @@ private fun PracticePanel(vm: StudyModel, courseId: String, topics: List<Topic>,
                             submitted = latest?.id ?: ""
                             vm.savePractice(courseId, question, answer, false, consulted)
                         }) { Text("记录自评") }
-                        StudyTextButton(enabled = index + 1 < result.questions.size, onClick = { index++ }) { Text("下一题") }
+                        StudyTextButton(enabled = saved && index + 1 < result.questions.size, onClick = { index++ }) { Text("下一题") }
                     }
                     if (vm.canUseModel && question.quote.isNotBlank()) StudyOutlinedButton(
                         enabled = answer.isNotBlank() && !saved && vm.busy.isBlank(), onClick = {

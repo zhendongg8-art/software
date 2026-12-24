@@ -34,6 +34,27 @@ class ReviewTest {
         assertEquals(2, Review.mastery(pending.copy(mistakes = listOf(mistake.copy(revoked = true))), topic).verified)
     }
 
+    @Test fun fsrsScheduleOverridesLegacyMasteryStatusAndCounts() {
+        val independent = Attempt("队列", "supported", "有依据", at = day, quote = material.text)
+        val legacy = data.copy(cards = listOf(card.copy(attempts = listOf(independent, independent.copy(id = "again")))))
+        val relearning = KnowledgeSchedule(
+            KnowledgeSchedule.key(course.id, topic.name), course.id, topic.name, "Relearning",
+            due = 8 * day, stability = 2.0, difficulty = 5.0, elapsedDays = 1.0, scheduledDays = 2.0,
+            reps = 3, lapses = 1, lastReview = 7 * day, verifiedStreak = 0
+        )
+        val mastered = relearning.copy(id = KnowledgeSchedule.key(course.id, "树"), topic = "树",
+            status = "Review", due = 20 * day, verifiedStreak = 2)
+        val data = legacy.copy(spacedRepetition = listOf(relearning, mastered))
+        val current = Review.mastery(data, topic)
+        assertEquals("待巩固", current.status)
+        assertEquals(0, current.verified)
+        assertEquals(8 * day, current.dueAt)
+        val other = Review.mastery(data, Topic("树", "", course.id))
+        assertEquals("已验证巩固", other.status)
+        assertEquals(2, other.verified)
+        assertEquals(20 * day, other.dueAt)
+    }
+
     @Test fun reviewRespectsRequiredAndExcludedTopicsAndReportsMissingCandidates() {
         val override = Review.generate(data, course.id, setOf("树"), setOf("队列"), 2, day)
         assertEquals(listOf("树"), override.questions.map { it.topic })
