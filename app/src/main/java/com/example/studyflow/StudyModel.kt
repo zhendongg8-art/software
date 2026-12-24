@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.net.Uri
 import android.text.Html
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -58,7 +59,7 @@ class StudyModel(application: Application) : AndroidViewModel(application) {
     }
     internal fun closeLearningFlow() { learningFlowTarget = null }
     internal var reviewSession by mutableStateOf<ReviewSession?>(null); private set
-    internal var reviewIndex by mutableStateOf(0); private set
+    internal var reviewIndex by mutableIntStateOf(0); private set
     internal var reviewResults by mutableStateOf<Map<Int, PracticeAttempt>>(emptyMap()); private set
     internal var reviewSummary by mutableStateOf(false); private set
 

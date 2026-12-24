@@ -129,7 +129,7 @@ internal fun ReviewSessionDialog(vm: StudyModel) {
                         color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.height(8.dp))
-                StudyButton(modifier = Modifier.fillMaxWidth(), onClick = vm::nextReviewQuestion) {
+                StudyButton(modifier = Modifier.fillMaxWidth(), enabled = vm.busy.isBlank(), onClick = vm::nextReviewQuestion) {
                     Text(if (next == null) "查看本次总结" else "下一题")
                 }
             }

@@ -79,6 +79,18 @@ class ReviewQueueTest {
         assertEquals(LEARNING_PLAN, learning.kind)
     }
 
+    @Test fun dueWinsOverPlanClassificationButPlanRemainsAttached() {
+        val planSession = PlanSession("plan-due", course.id, "队列", today.toEpochDay(), 15, "今日复习计划",
+            topicId = "queue-point", kind = REVIEW_PLAN)
+        val data = StudyData(courses = listOf(course), materials = listOf(material), cards = listOf(card),
+            planSessions = listOf(planSession), spacedRepetition = listOf(due("队列", at(8))))
+        val item = ReviewQueue.build(data, today).single()
+        assertEquals(ReviewKind.DUE, item.kind)
+        assertTrue(item.reason.contains("今日复习计划"))
+        assertTrue(item.reason.contains("已到复习时间"))
+        assertEquals(planSession.id, item.planSessionId)
+    }
+
     @Test fun pendingCardsWithoutADueDateStillEnterTheQueue() {
         val data = StudyData(courses = listOf(course), materials = listOf(material), cards = listOf(card))
         val queue = ReviewQueue.build(data, today)
@@ -110,6 +122,25 @@ class ReviewQueueTest {
         assertTrue(sessions.filter { it.completedAt == null }.all { it.kind == REVIEW_PLAN })
         assertEquals(learningPlan, data.plans.first { it.id == course.id })
         assertEquals(reviewPlan, data.plans.first { it.id == "review:${course.id}" })
+    }
+
+    @Test fun weeklyMetricsIgnoreConsultedSelfReportedAndUncertainAttempts() {
+        val now = at(12)
+        fun attempt(id: String, outcome: String, consulted: Boolean, time: Long) = PracticeAttempt(
+            id = id, courseId = course.id, topic = "队列", questionId = "q", answer = "顺口", outcome = outcome,
+            consulted = consulted, at = time
+        )
+        val data = StudyData(practice = listOf(
+            attempt("correct", "supported", false, now - 2 * 86_400_000L),
+            attempt("retry", "retry", false, now - 3 * 86_400_000L),
+            attempt("consulted", "supported", true, now - 4 * 86_400_000L),
+            attempt("self", "self_report", false, now - 5 * 86_400_000L),
+            attempt("uncertain", "uncertain", false, now - 6 * 86_400_000L),
+            attempt("old", "supported", false, now - 8 * 86_400_000L)
+        ))
+        val metrics = ReviewMetrics.recent(data, now)
+        assertEquals(2, metrics.independent)
+        assertEquals(1, metrics.correct)
     }
 
     @Test fun reviewPlanAndSimplificationMetadataRoundTripThroughStorage() {

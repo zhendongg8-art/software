@@ -949,6 +949,7 @@ fun StudyFlowApp(vm: StudyModel) {
     val dueCount = queue.count { it.kind == ReviewKind.DUE }
     val mistakeCount = queue.count { it.kind == ReviewKind.MISTAKE }
     val pendingCount = queue.count { it.kind == ReviewKind.PENDING }
+    val metrics = ReviewMetrics.recent(vm.data, System.currentTimeMillis())
     LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             StudyInfoCard(Modifier.fillMaxWidth(), featured = true) {
@@ -960,6 +961,10 @@ fun StudyFlowApp(vm: StudyModel) {
                 if (queue.isNotEmpty()) {
                     Text("按到期、错题和未验证内容合并，同一知识点只出现一次。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (metrics.independent > 0) {
+                    Text("近 7 天独立核对 ${metrics.independent} 次 · 答对 ${metrics.correct} 次",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
                 StudyButton(modifier = Modifier.fillMaxWidth(), enabled = queue.isNotEmpty(), onClick = { vm.startReviewSession() }) {
                     Text("开始复习")

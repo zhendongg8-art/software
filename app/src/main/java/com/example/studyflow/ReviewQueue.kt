@@ -5,8 +5,8 @@ import java.time.ZoneId
 
 /** 复习队列的唯一来源：今日复习计划、FSRS 到期、错题和未独立验证的学习卡。 */
 internal enum class ReviewKind(val label: String) {
-    PLAN("今日计划"),
     DUE("到期复习"),
+    PLAN("今日计划"),
     MISTAKE("错题巩固"),
     PENDING("待验证")
 }
@@ -80,8 +80,8 @@ internal object ReviewQueue {
                 .ifBlank { sourceMaterial?.knowledge?.trim().orEmpty() }
             if (topic.isBlank()) return@mapNotNull null
             val kind = when {
-                plans.isNotEmpty() -> ReviewKind.PLAN
                 dues.isNotEmpty() -> ReviewKind.DUE
+                plans.isNotEmpty() -> ReviewKind.PLAN
                 mistakes.isNotEmpty() -> ReviewKind.MISTAKE
                 else -> ReviewKind.PENDING
             }
