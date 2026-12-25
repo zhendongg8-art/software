@@ -254,7 +254,9 @@ internal object KnowledgeCatalog {
     fun schedule(data: StudyData, pack: SeedPack, plan: StudyPlan, today: LocalDate): List<PlanSession> {
         val todayDay = today.toEpochDay()
         val lastDay = plan.start + plan.days - 1
-        val preserved = data.planSessions.filter { it.courseId == pack.courseId && (it.completedAt != null || it.date < todayDay) }
+        val preserved = data.planSessions.filter {
+            it.kind == LEARNING_PLAN && it.courseId == pack.courseId && (it.completedAt != null || it.date < todayDay)
+        }
         val reserved = preserved.map(PlanSession::date).toSet()
         val practice = data.practice.filter { it.courseId == pack.courseId }
         val covered = pack.topics.filter { topic ->

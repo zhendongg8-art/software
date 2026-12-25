@@ -196,7 +196,7 @@ internal fun LearningFlowDialog(vm: StudyModel, target: LearningFlowTarget, clos
                 item {
                     val today = vm.learningDate.toEpochDay()
                     val planDone = vm.data.planSessions.any {
-                        it.courseId == finished.courseId && it.topicId == finished.topicId &&
+                        it.kind == LEARNING_PLAN && it.courseId == finished.courseId && it.topicId == finished.topicId &&
                             it.date == today && it.completedAt != null
                     }
                     Text(if (planDone) "今日任务已标记完成，证据卡和复习安排已保存。"

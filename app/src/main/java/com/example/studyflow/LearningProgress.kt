@@ -55,7 +55,7 @@ internal object DailyLearning {
         val sessions = data.planSessions.map { session ->
             val matches = if (planSessionId.isNotBlank()) session.id == planSessionId
             else session.courseId == courseId && session.topicId == topicId && session.date == day
-            if (matches && session.completedAt == null) session.copy(completedAt = now) else session
+            if (matches && session.kind == LEARNING_PLAN && session.completedAt == null) session.copy(completedAt = now) else session
         }
         return data.copy(topicProgress = progress, planSessions = sessions)
     }
@@ -65,23 +65,30 @@ internal object DailyLearning {
         val progress = data.topicProgress.associateBy { it.courseId to it.topicId }
         val sessions = data.planSessions.toMutableList()
         for (plan in data.plans) {
+            if (plan.kind != LEARNING_PLAN) continue
             val outline = data.studyOutline.filter { it.courseId == plan.id }.sortedBy { it.order }
             if (outline.isEmpty()) continue
             val allowed = outline.map { it.topicId }.toSet()
             // Future tasks from the old scheduler are replaced when their plan has a real outline.
-            sessions.removeAll { it.courseId == plan.id && it.date > day && it.completedAt == null }
+            sessions.removeAll {
+                it.kind == LEARNING_PLAN && it.courseId == plan.id && it.date > day && it.completedAt == null
+            }
             for (i in sessions.indices) {
                 val session = sessions[i]
-                if (session.courseId != plan.id) continue
+                if (session.kind != LEARNING_PLAN || session.courseId != plan.id) continue
                 val entry = outline.find { it.topicId == session.topicId || (session.topicId.isBlank() && (it.title == session.topic || it.topicId == session.topic)) }
                 val completed = entry?.let { progress[plan.id to it.topicId]?.completedAt }
                 if (completed != null && session.completedAt == null) sessions[i] = session.copy(completedAt = completed)
             }
-            val existingToday = sessions.filter { it.courseId == plan.id && it.date == day && it.topicId in allowed }
+            val existingToday = sessions.filter {
+                it.kind == LEARNING_PLAN && it.courseId == plan.id && it.date == day && it.topicId in allowed
+            }
             // Today's selection stays stable as individual topics are completed.
             if (existingToday.isNotEmpty()) continue
             val remaining = outline.filterNot { progress.containsKey(plan.id to it.topicId) }
-            val previous = sessions.filter { it.courseId == plan.id && it.date < day && it.completedAt == null }
+            val previous = sessions.filter {
+                it.kind == LEARNING_PLAN && it.courseId == plan.id && it.date < day && it.completedAt == null
+            }
                 .sortedBy { it.date }.mapNotNull { old -> outline.find { it.topicId == old.topicId || (old.topicId.isBlank() && (it.title == old.topic || it.topicId == old.topic)) } }
                 .distinctBy { it.topicId }
             val order = (previous + remaining).distinctBy { it.topicId }.filter { it.topicId in allowed && !done(data, plan.id, it.topicId) }

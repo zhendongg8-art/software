@@ -40,7 +40,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal val reviewTabs = listOf("错题本", "掌握度", "复习出题")
+internal val reviewTabs = listOf("课程复习", "掌握度", "错题本")
 private fun date(time: Long) = SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA).format(Date(time))
 internal fun simpleStatus(value: String): String = when (value) {
     "已撤销" -> "已删"
@@ -128,7 +128,8 @@ fun StudyFlowApp(vm: StudyModel) {
             contentColor = MaterialTheme.colorScheme.onBackground,
             topBar = { TopAppBar(title = { Text(when {
                 vm.page == "复习" -> "复习"
-                vm.page in reviewTabs -> "复习 · ${when (vm.page) { "错题本" -> "错题"; "掌握度" -> "学习进度"; "复习出题" -> "出题"; else -> "计划" }}"
+                vm.page == "复习计划" -> "复习 · 计划"
+                vm.page in reviewTabs -> "复习 · ${when (vm.page) { "课程复习" -> "复习"; "掌握度" -> "掌握度"; "错题本" -> "错题"; else -> "复习" }}"
                 vm.page == "入口" || vm.page == "课程入口" -> "StudyFlow"
                 vm.page == "学习" -> "StudyFlow"
                 vm.page == "我的课程" -> when (vm.catalogLevel) {
@@ -190,7 +191,7 @@ fun StudyFlowApp(vm: StudyModel) {
                             val selected = vm.page == page ||
                                 (page == "我的课程" && vm.page in setOf("课程详情", "课程来源", "课程目录", "入口", "计划总览", "资料收集", "归纳进程", "资料")) ||
                                 (page == "学习" && vm.page in setOf("材料", "历史记录")) ||
-                                (page == "复习" && vm.page in setOf("复习记录") + reviewTabs)
+                                (page == "复习" && vm.page in setOf("复习记录", "复习计划", "错题总览") + reviewTabs)
                             NavigationBarItem(selected = selected,
                                 onClick = {
                                     if (page == "我的课程" && vm.page == "我的课程") vm.resetCourseCatalog()
@@ -269,9 +270,10 @@ fun StudyFlowApp(vm: StudyModel) {
                     }
                     vm.page == "课程来源" -> TongjiCourseScreen(vm) { course, chapter -> draftCourse = course; draftChapter = chapter; vm.wholeCourseCapture = false; captureSheet = true }
                     vm.page == "课程目录" -> TongjiCourseScreen(vm) { course, chapter -> draftCourse = course; draftChapter = chapter; vm.wholeCourseCapture = false; captureSheet = true }
-                    vm.page in setOf("错题本", "掌握度", "复习出题", "学习计划") -> CourseReviewScreen(vm, vm.reviewCourseId, vm.page)
+                    vm.page in reviewTabs -> CourseReviewScreen(vm, vm.reviewCourseId, vm.page)
+                    vm.page == "复习计划" -> ReviewPlanScreen(vm)
                     vm.page == "记录" || vm.page == "历史记录" -> RecordsScreen(vm, { deleting = it })
-                    vm.page == "复习" -> ReviewHomeScreen(vm, { id, answer -> vm.verify(id, answer) }, { source = "本次支持时的原文快照" to it }, { reference = it })
+                    vm.page == "复习" -> ReviewHomeScreen(vm)
                     vm.page == "复习记录" -> ReviewScreen(vm, { id, answer -> vm.verify(id, answer) }, { source = "本次支持时的原文快照" to it }, { reference = it })
                     vm.page == "学习" -> DashboardScreen(vm) {
                         draftCourse = ""; draftChapter = ""; vm.returnToChapterAfterCapture = false; vm.captureKnowledge = ""; vm.wholeCourseCapture = false; captureSheet = true
@@ -316,6 +318,7 @@ fun StudyFlowApp(vm: StudyModel) {
         vm.data.materials.firstOrNull { it.id == id }?.let { m -> TutoringDialog(vm, m) { tutoringMaterialId = null } }
     }
     vm.learningFlowTarget?.let { target -> LearningFlowDialog(vm, target) { vm.closeLearningFlow() } }
+    vm.reviewSession?.let { ReviewSessionDialog(vm) }
     source?.let { (title, body) -> ModalBottomSheet(onDismissRequest = { source = null }) {
         Column(Modifier.fillMaxWidth().heightIn(max = 580.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge); Spacer(Modifier.height(18.dp)); SelectionContainer { Text(body) }; Spacer(Modifier.height(24.dp))
@@ -731,14 +734,14 @@ fun StudyFlowApp(vm: StudyModel) {
         } else {
             val materials = vm.data.materials.filter { it.courseId == selected && !it.archived }
             item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                StudyButton(onClick = { vm.openCourseReview(selected, "错题本") }) { Text("课程学习") }
+                StudyButton(onClick = { vm.openCourseReview(selected, "课程复习") }) { Text("课程学习") }
                 if (pack == null) StudyOutlinedButton(onClick = { newMaterial(selected, chapter) }) { Text("添加材料") }
                 Box {
                     IconButton(onClick = { courseMore = true }) { StudyIcon(StudySymbol.More, "课程更多操作") }
                     DropdownMenu(expanded = courseMore, onDismissRequest = { courseMore = false }) {
                         DropdownMenuItem(text = { Text("搜索学习视频") }, onClick = { courseMore = false; videoKeyword = vm.data.courses.find { it.id == selected }?.name.orEmpty() })
                         DropdownMenuItem(text = { Text("知识点关联") }, onClick = { courseMore = false; showGraph = true })
-                        DropdownMenuItem(text = { Text("样卷分析") }, onClick = { courseMore = false; vm.openCourseReview(selected, "复习出题") })
+                        DropdownMenuItem(text = { Text("样卷分析") }, onClick = { courseMore = false; vm.openCourseReview(selected, "课程复习") })
                         DropdownMenuItem(text = { Text("学习计划") }, onClick = {
                             courseMore = false
                             val installed = vm.data.courses.any { it.id == selected && it.seedVersion > 0 }
@@ -940,19 +943,43 @@ fun StudyFlowApp(vm: StudyModel) {
         }
     }
 }
-@Composable private fun ReviewHomeScreen(vm: StudyModel, verify: (String, String) -> Unit, source: (String) -> Unit, showSource: (SourceRef) -> Unit) {
-    val pending = Evidence.pending(vm.data.cards)
+@Composable private fun ReviewHomeScreen(vm: StudyModel) {
+    val queue = remember(vm.data, vm.learningDate) { ReviewQueue.build(vm.data, vm.learningDate) }
+    val planCount = queue.count { it.kind == ReviewKind.PLAN }
+    val dueCount = queue.count { it.kind == ReviewKind.DUE }
+    val mistakeCount = queue.count { it.kind == ReviewKind.MISTAKE }
+    val pendingCount = queue.count { it.kind == ReviewKind.PENDING }
+    val metrics = ReviewMetrics.recent(vm.data, System.currentTimeMillis())
     LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             StudyInfoCard(Modifier.fillMaxWidth(), featured = true) {
-                Text("让知识，再熟悉一点", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text("今日复习队列 · ${pending.size} 项还需练习", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                StudyButton(modifier = Modifier.fillMaxWidth(), enabled = pending.isNotEmpty(), onClick = {
-                    vm.reviewFilter = "没弄懂"
-                    vm.selectedReviewCardId = pending.firstOrNull()?.id.orEmpty()
-                    vm.page = "复习记录"
-                }) {
+                Text("今日复习", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(if (queue.isEmpty()) "今天没有到期或待巩固的复习内容。"
+                    else "${queue.size} 项 · 到期 $dueCount · 错题 $mistakeCount · 待验证 $pendingCount" +
+                        if (planCount > 0) " · 计划 $planCount" else "",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (queue.isNotEmpty()) {
+                    Text("按到期、错题和未验证内容合并，同一知识点只出现一次。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (metrics.independent > 0) {
+                    Text("近 7 天独立核对 ${metrics.independent} 次 · 答对 ${metrics.correct} 次",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                StudyButton(modifier = Modifier.fillMaxWidth(), enabled = queue.isNotEmpty(), onClick = { vm.startReviewSession() }) {
                     Text("开始复习")
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StudyInfoCard(Modifier.weight(1f), onClick = { vm.page = "复习计划" }) {
+                    Text("复习计划", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("按到期和薄弱点安排", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                StudyInfoCard(Modifier.weight(1f), onClick = { vm.page = "错题总览" }) {
+                    Text("错题本", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("按课程去巩固", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -961,13 +988,18 @@ fun StudyFlowApp(vm: StudyModel) {
             DesignLink("还没有复习内容", "先添加课程资料，再逐步积累验证记录", StudySymbol.Book) { vm.page = "我的课程" }
         }
         items(vm.data.courses, key = { it.id }) { course ->
-            val count = vm.data.cards.count { it.courseId == course.id && !it.revoked && !it.verified }
-            StudyInfoCard(Modifier.fillMaxWidth(), onClick = { vm.openCourseReview(course.id, "错题本") }) {
+            val items = queue.filter { it.courseId == course.id }
+            val courseDue = items.count { it.kind == ReviewKind.DUE }
+            val courseMistakes = items.count { it.kind == ReviewKind.MISTAKE || it.mistakeCount > 0 }
+            val coursePending = items.count { it.kind == ReviewKind.PENDING || it.pendingCount > 0 }
+            StudyInfoCard(Modifier.fillMaxWidth(), onClick = { vm.openCourseReview(course.id, "课程复习") }) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(course.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     StudyIcon(StudySymbol.Arrow)
                 }
-                Text("$count 项待学", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (items.isEmpty()) "今日无到期任务"
+                    else "到期 $courseDue · 错题 $courseMistakes · 待验证 $coursePending",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
