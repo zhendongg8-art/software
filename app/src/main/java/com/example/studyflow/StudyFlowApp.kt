@@ -130,6 +130,7 @@ fun StudyFlowApp(vm: StudyModel) {
                 vm.page == "复习" -> "复习"
                 vm.page == "复习计划" -> "复习 · 计划"
                 vm.page == "期末考卷" -> "期末考卷"
+                vm.page == "课程复习" -> "复习"
                 vm.page in reviewTabs -> "复习 · ${when (vm.page) { "课程复习" -> "复习"; "掌握度" -> "掌握度"; "错题本" -> "错题"; else -> "复习" }}"
                 vm.page == "入口" || vm.page == "课程入口" -> "StudyFlow"
                 vm.page == "学习" -> "StudyFlow"
