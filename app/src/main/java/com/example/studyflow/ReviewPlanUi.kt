@@ -21,7 +21,7 @@ internal fun ReviewPlanScreen(vm: StudyModel) {
     LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            PageIntro("复习计划", "按到期、错题和薄弱点安排复习；计划只安排“再次提取”，不替代首次学习。")
+            PageIntro("复习计划", "把需要再练的知识点排进每天，不替代首次学习。")
         }
         if (vm.data.courses.isEmpty()) item {
             DesignLink("先选择一门课程", "从课程目录或自己的资料开始", StudySymbol.Book) { vm.page = "我的课程" }
@@ -51,8 +51,6 @@ internal fun ReviewPlanScreen(vm: StudyModel) {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(session.topic.ifBlank { "整理错题与笔记" }, style = MaterialTheme.typography.titleSmall)
-                                        Text(session.reason, style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(if (session.completedAt != null) "已完成" else "待复习",
                                         style = MaterialTheme.typography.labelMedium,
@@ -72,7 +70,7 @@ internal fun ReviewPlanScreen(vm: StudyModel) {
                             Text("开始今日复习")
                         }
                     }
-                    if (queue.isEmpty()) Text("今天没有到期、错题或计划中的复习内容。",
+                    if (queue.isEmpty()) Text("今天没有需要复习的内容。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -87,7 +85,7 @@ internal fun ReviewPlanScreen(vm: StudyModel) {
             title = { Text("复习计划 · ${course.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("按到期时间、错题和薄弱点排出每日复习。已完成的历史会保留，未完成的未来安排会重新计算。")
+                    Text("按复习间隔、错题和薄弱点排出每日复习。已完成的历史会保留，未完成的未来安排会重新计算。")
                     OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(3) },
                         label = { Text("每日分钟数（10–180）") }, singleLine = true)
                     OutlinedTextField(days, { days = it.filter(Char::isDigit).take(2) },

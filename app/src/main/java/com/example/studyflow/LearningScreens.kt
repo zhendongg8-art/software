@@ -461,11 +461,14 @@ import java.time.LocalDate
             if (mistakes.isEmpty()) item { Text("练习中的错题和手动添加的题目会保存在这里。") }
             mistakes.groupBy { it.topic }.forEach { (topic, entries) ->
                 item { Text(topic.ifBlank { "未分类错题" }, style = MaterialTheme.typography.titleMedium) }
-                items(entries, key = { it.id }) { mistake -> StudyInfoCard(Modifier.fillMaxWidth()) {
-                    Text(mistake.question)
-                    if (mistake.cause.isNotBlank()) Text(mistake.cause)
-                    StudyTextButton(onClick = { editing = mistake }) { Text("查看与编辑") }
-                } }
+                items(entries, key = { it.id }) { mistake ->
+                    MistakeCard(vm, mistake) {
+                        if (!mistake.revoked && mistake.topic.isNotBlank()) {
+                            StudyTextButton(onClick = { vm.startReviewSession(mistake.courseId, mistake.topic) }) { Text("去巩固") }
+                        }
+                        StudyTextButton(onClick = { editing = mistake }) { Text("编辑") }
+                    }
+                }
             }
         }
     }

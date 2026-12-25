@@ -34,7 +34,24 @@ object StateCodec {
             .put("id", s.id).put("course", s.courseId).put("topicId", s.topicId)
             .put("simplified", s.simplified).put("expanded", s.expanded)
             .put("mastered", s.mastered).put("aiVerdict", s.aiVerdict)
-            .put("confirmedByUser", s.confirmedByUser).put("created", s.created) })
+            .put("confirmedByUser", s.confirmedByUser).put("created", s.created)
+            .put("selfLevel", s.selfLevel) })
+        put("examPapers", d.examPapers.json { paper -> JSONObject()
+            .put("id", paper.id).put("course", paper.courseId).put("title", paper.title)
+            .put("createdAt", paper.createdAt)
+            .put("sections", paper.sections.json { section -> JSONObject()
+                .put("type", section.type.name).put("points", section.points)
+                .put("questions", section.questions.json { question -> JSONObject()
+                    .put("id", question.id).put("type", question.type.name).put("stem", question.stem)
+                    .put("options", JSONArray(question.options)).put("answerIndexes", JSONArray(question.answerIndexes))
+                    .put("answer", question.answer).put("explanation", question.explanation)
+                    .put("topic", question.topic).put("materialId", question.materialId).put("quote", question.quote) }) })
+            .put("answers", paper.answers.json { answer -> JSONObject()
+                .put("questionId", answer.questionId).put("value", answer.value).put("at", answer.at) })
+            .apply { paper.evaluation?.let { evaluation -> put("evaluation", JSONObject()
+                .put("overall", evaluation.overall).put("at", evaluation.at)
+                .put("topics", evaluation.topics.json { item -> JSONObject()
+                    .put("topic", item.topic).put("level", item.level).put("feedback", item.feedback) })) } } })
         put("courses", d.courses.json { JSONObject().put("id", it.id).put("name", it.name).put("chapter", it.chapter)
             .apply { if (it.seedVersion > 0) put("seedVersion", it.seedVersion) } })
         put("materials", d.materials.json { m -> JSONObject().apply {
@@ -71,7 +88,11 @@ object StateCodec {
             .put("errorType", mistake.errorType).put("difficulty", mistake.difficulty).put("cause", mistake.cause)
             .put("material", mistake.materialId).put("quote", mistake.quote).put("reason", mistake.reason)
             .put("revoked", mistake.revoked).put("at", mistake.at)
-            .apply { if (mistake.questionType.isNotBlank()) put("questionType", mistake.questionType) } })
+            .apply {
+                if (mistake.questionType.isNotBlank()) put("questionType", mistake.questionType)
+                if (mistake.correctAnswer.isNotBlank()) put("correctAnswer", mistake.correctAnswer)
+                if (mistake.example.isNotBlank()) put("example", mistake.example)
+            } })
         put("practice", d.practice.json { item -> JSONObject().put("id", item.id).put("course", item.courseId)
             .put("topic", item.topic).put("question", item.questionId).put("answer", item.answer)
             .put("outcome", item.outcome).put("consulted", item.consulted).put("feedback", item.feedback)
@@ -109,7 +130,36 @@ object StateCodec {
             reviewSimplifications = j.optJSONArray("reviewSimplifications")?.readItems { s -> ReviewSimplification(
                 s.getString("id"), s.getString("course"), s.optString("topicId"),
                 s.optString("simplified"), s.optString("expanded"), s.optBoolean("mastered"),
-                s.optString("aiVerdict"), s.optBoolean("confirmedByUser"), s.optLong("created")) }.orEmpty(),
+                s.optString("aiVerdict"), s.optBoolean("confirmedByUser"), s.optLong("created"),
+                s.optInt("selfLevel", 0)) }.orEmpty(),
+            examPapers = j.optJSONArray("examPapers")?.readItems { paper -> SavedExamPaper(
+                id = paper.getString("id"), courseId = paper.getString("course"),
+                title = paper.optString("title", "期末考卷"),
+                sections = paper.optJSONArray("sections")?.readItems { section -> SavedExamSection(
+                    type = ExamType.valueOf(section.getString("type")), points = section.optString("points"),
+                    questions = section.optJSONArray("questions")?.readItems { question -> SavedExamQuestion(
+                        id = question.getString("id"), type = ExamType.valueOf(question.getString("type")),
+                        stem = question.getString("stem"),
+                        options = question.optJSONArray("options")?.let { a -> List(a.length(), a::getString) }.orEmpty(),
+                        answerIndexes = question.optJSONArray("answerIndexes")?.let { a -> List(a.length()) { a.getInt(it) } }.orEmpty(),
+                        answer = question.optString("answer"), explanation = question.optString("explanation"),
+                        topic = question.optString("topic"), materialId = question.optString("materialId"),
+                        quote = question.optString("quote")
+                    ) }.orEmpty()
+                ) }.orEmpty(),
+                createdAt = paper.optLong("createdAt"),
+                answers = paper.optJSONArray("answers")?.readItems { answer -> ExamAnswerRecord(
+                    questionId = answer.getString("questionId"), value = answer.optString("value"),
+                    at = answer.optLong("at")
+                ) }.orEmpty(),
+                evaluation = paper.optJSONObject("evaluation")?.let { evaluation -> ExamEvaluationRecord(
+                    overall = evaluation.optString("overall"),
+                    topics = evaluation.optJSONArray("topics")?.readItems { item -> ExamTopicEvaluation(
+                        topic = item.optString("topic"), level = item.optInt("level"), feedback = item.optString("feedback")
+                    ) }.orEmpty(),
+                    at = evaluation.optLong("at")
+                ) }
+            ) }.orEmpty(),
             courses = j.getJSONArray("courses").readItems { Course(it.getString("id"), it.getString("name"), it.optString("chapter"), it.optInt("seedVersion")) },
             materials = j.getJSONArray("materials").readItems { m -> Material(
                 id = m.getString("id"), title = m.getString("title"), text = m.getString("text"), courseId = m.optString("course"),
@@ -147,7 +197,8 @@ object StateCodec {
                 question = item.getString("question"), wrongAnswer = item.optString("answer"), errorType = item.optString("errorType"),
                 difficulty = item.optString("difficulty"), cause = item.optString("cause"), materialId = item.optString("material"),
                 quote = item.optString("quote"), reason = item.optString("reason", "手动添加"), revoked = item.optBoolean("revoked"),
-                at = item.getLong("at"), questionType = item.optString("questionType", "").takeUnless { item.isNull("questionType") }.orEmpty()
+                at = item.getLong("at"), questionType = item.optString("questionType", "").takeUnless { item.isNull("questionType") }.orEmpty(),
+                correctAnswer = item.optString("correctAnswer"), example = item.optString("example")
             ) }.orEmpty(),
             practice = j.optJSONArray("practice")?.readItems { item -> PracticeAttempt(
                 id = item.getString("id"), courseId = item.getString("course"), topic = item.getString("topic"),

@@ -17,7 +17,9 @@ data class Mistake(
     val reason: String = "手动添加",
     val revoked: Boolean = false,
     val at: Long = System.currentTimeMillis(),
-    val questionType: String = ""
+    val questionType: String = "",
+    val correctAnswer: String = "",
+    val example: String = ""
 )
 
 data class PracticeAttempt(
@@ -230,6 +232,52 @@ internal object Review {
     }
 
     fun key(topic: String): String = topic.trim().lowercase(Locale.ROOT)
+
+    /** 自评结果只分三档；0 表示尚未自评。 */
+    fun selfLevelLabel(level: Int): String = when (level) {
+        1 -> "已掌握"
+        2 -> "基本掌握"
+        3 -> "还没掌握"
+        else -> "还没自评"
+    }
+
+    /** 复习视频里的三项自评：1 能，2 部分能，3 还不能。 */
+    fun combineSelfCheck(checks: List<Int>): Int {
+        require(checks.size == 3 && checks.all { it in 1..3 }) { "请完成三项自评。" }
+        return when {
+            checks.all { it == 1 } -> 1
+            checks.all { it == 3 } -> 3
+            else -> 2
+        }
+    }
+
+    /** 掌握度页优先展示用户自评；没有自评时用已有验证证据作温和映射。 */
+    fun selfLevel(data: StudyData, topic: Topic): Int {
+        val record = data.reviewSimplifications.firstOrNull {
+            it.courseId == topic.courseId && it.topicId == key(topic.name)
+        }
+        if (record != null) {
+            if (record.selfLevel in 1..3) return record.selfLevel
+            if (record.confirmedByUser) return if (record.mastered) 1 else 3
+        }
+        val mastery = mastery(data, topic)
+        return when {
+            mastery.verified >= 2 -> 1
+            mastery.wrong > 0 && mastery.verified == 0 -> 3
+            mastery.verified > 0 || mastery.practiced > 0 -> 2
+            else -> 0
+        }
+    }
+
+    /** 复习页只露出一小段关键内容，完整依据需要用户主动展开。 */
+    fun brief(text: String, limit: Int = 260): String {
+        val flat = text.replace(Regex("\\s+"), " ").trim()
+        if (flat.length <= limit) return flat
+        val cut = flat.take(limit)
+        val stop = cut.lastIndexOfAny(charArrayOf('。', '；', '！', '？', '.', ';'))
+        return if (stop >= limit / 2) cut.substring(0, stop + 1).trimEnd()
+        else cut.trimEnd().take(limit - 1) + "…"
+    }
 
     fun plan(data: StudyData, plan: StudyPlan, today: java.time.LocalDate): List<PlanSession> {
         require(plan.goal.isNotBlank() && plan.minutes in 10..180 && plan.days in 1..28)

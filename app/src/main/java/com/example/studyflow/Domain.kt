@@ -64,7 +64,30 @@ data class ReviewSimplification(
     val id: String = newId(), val courseId: String, val topicId: String,
     val simplified: String = "", val expanded: String = "",
     val mastered: Boolean = false, val aiVerdict: String = "",
-    val confirmedByUser: Boolean = false, val created: Long = System.currentTimeMillis()
+    val confirmedByUser: Boolean = false, val created: Long = System.currentTimeMillis(),
+    /** 用户自评：0 未自评，1 已掌握，2 基本掌握，3 还没掌握。 */
+    val selfLevel: Int = 0
+)
+data class SavedExamQuestion(
+    val id: String = newId(), val type: ExamType, val stem: String,
+    val options: List<String> = emptyList(), val answerIndexes: List<Int> = emptyList(),
+    val answer: String = "", val explanation: String = "", val topic: String = "",
+    val materialId: String = "", val quote: String = ""
+)
+data class SavedExamSection(
+    val type: ExamType, val points: String = "", val questions: List<SavedExamQuestion> = emptyList()
+)
+data class ExamAnswerRecord(
+    val questionId: String, val value: String, val at: Long = System.currentTimeMillis()
+)
+data class ExamTopicEvaluation(val topic: String, val level: Int, val feedback: String)
+data class ExamEvaluationRecord(
+    val overall: String, val topics: List<ExamTopicEvaluation>, val at: Long = System.currentTimeMillis()
+)
+data class SavedExamPaper(
+    val id: String = newId(), val courseId: String, val title: String = "期末考卷",
+    val sections: List<SavedExamSection>, val createdAt: Long = System.currentTimeMillis(),
+    val answers: List<ExamAnswerRecord> = emptyList(), val evaluation: ExamEvaluationRecord? = null
 )
 data class StudyData(
     val courses: List<Course> = emptyList(), val materials: List<Material> = emptyList(),
@@ -80,7 +103,8 @@ data class StudyData(
     val studyOutline: List<StudyOutline> = emptyList(),
     val learningIssues: List<LearningIssue> = emptyList(),
     val topicProgress: List<TopicProgress> = emptyList(),
-    val reviewSimplifications: List<ReviewSimplification> = emptyList()
+    val reviewSimplifications: List<ReviewSimplification> = emptyList(),
+    val examPapers: List<SavedExamPaper> = emptyList()
 )
 data class AiSettings(
     val endpoint: String = "https://dashscope.aliyuncs.com/compatible-mode/v1",
