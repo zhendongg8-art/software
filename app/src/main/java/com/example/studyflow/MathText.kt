@@ -21,6 +21,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hrm.latex.renderer.LatexAutoWrap
@@ -43,8 +44,8 @@ internal sealed interface InlinePart {
     data class Formula(val latex: String) : InlinePart
 }
 
-private val BLOCK_FORMULA = Regex("\u0024\u0024([\\s\\S]+?)\u0024\u0024|\\\\\\[([\\s\\S]+?)\\\\\\]")
-private val INLINE_FORMULA = Regex("\u0024([^\u0024\\n]+?)\u0024|\\\\\\((.+?)\\\\\\)")
+private val BLOCK_FORMULA = Regex("\\x24\\x24([\\s\\S]+?)\\x24\\x24|\\\\\\[([\\s\\S]+?)\\\\\\]")
+private val INLINE_FORMULA = Regex("\\x24([^\\x24\\n]+?)\\x24|\\\\\\((.+?)\\\\\\)")
 private val BULLET_LINE = Regex("^[•\\-*·●▪◦]\\s*(.*)$")
 private val NUMBERED_LINE = Regex("^(\\d{1,3}[.、)）])\\s*(.+)$")
 private val HEADING_HASH = Regex("^#{1,6}\\s+(.*)$")
@@ -268,6 +269,19 @@ private fun HeadingView(heading: OriginalBlock.Heading) {
     }
 }
 
+/** 一段短文本（题干、选项、提示）的行内公式显示。 */
+@Composable
+internal fun InlineMathText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
+    val config = rememberLatexConfig()
+    MathTextView(text, style, config, modifier, maxLines = maxLines, overflow = overflow)
+}
+
 /** 含行内公式的文本段落。 */
 @Composable
 private fun MathTextView(
@@ -276,6 +290,8 @@ private fun MathTextView(
     config: LatexConfig,
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.Start,
+    maxLines: Int = Int.MAX_VALUE,
+    overflow: TextOverflow = TextOverflow.Clip,
 ) {
     val measurer = rememberLatexMeasurer(config)
     val parts = remember(text) { splitInlineParts(text) }
@@ -304,6 +320,8 @@ private fun MathTextView(
         inlineContent = inlineContent,
         modifier = modifier,
         textAlign = textAlign,
+        maxLines = maxLines,
+        overflow = overflow,
     )
 }
 
