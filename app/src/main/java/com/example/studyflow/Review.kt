@@ -88,6 +88,51 @@ internal data class ReviewQuestion(
 )
 internal data class ReviewSet(val questions: List<ReviewQuestion>, val missingTopics: Set<String>)
 
+/** 复习选项：界面在三个内容选项后补一个「我不确定」。 */
+internal data class ReviewChoice(
+    val options: List<String>,
+    val answerIndex: Int,
+    val hint: String,
+    val explanation: String,
+    val quote: String,
+    val example: String
+)
+
+internal object ReviewChoiceProtocol {
+    private val banned = setOf("我不确定", "以上都对", "以上都不对", "以上皆是", "以上皆非")
+
+    fun parse(raw: String, source: String): ReviewChoice {
+        val json = AliyunAi.json(raw)
+        val array = json.optJSONArray("options") ?: throw IllegalStateException("没有生成选项，请重试。")
+        val options = List(array.length()) { array.optString(it).trim() }
+        require(options.size == 3 && options.all { it.isNotBlank() && it.length <= 600 }) {
+            "选项数量不合适，请重试。"
+        }
+        require(options.distinct().size == options.size) { "选项内容重复，请重试。" }
+        require(options.none { it in banned }) { "选项包含不允许的答案，请重试。" }
+        val answerIndex = json.optInt("answerIndex", -1)
+        require(answerIndex in options.indices) { "正确答案不正确，请重试。" }
+        val hint = json.optString("hint").trim()
+        require(hint.isNotBlank() && hint.length <= 600) { "提示内容不合适，请重试。" }
+        val explanation = json.optString("explanation").trim()
+        require(explanation.isNotBlank() && explanation.length <= 2500) { "解析内容不合适，请重试。" }
+        val rawQuote = json.optString("quote").trim()
+        // 来源里常见 Markdown/LaTeX 换行。模型偶尔会省略排版符，不能用它阻断整道题。
+        val quote = rawQuote.takeIf { it.isNotBlank() && it.length <= 1200 && quoteMatches(source, it) }
+            ?: Review.brief(source, 1200)
+        val example = json.optString("example").trim()
+        require(example.isNotBlank() && example.length <= 4000) { "同类例题内容不合适，请重试。" }
+        return ReviewChoice(options, answerIndex, hint, explanation, quote, example)
+    }
+
+    private fun quoteMatches(source: String, quote: String): Boolean {
+        if (Evidence.validQuote(source, quote)) return true
+        val plainSource = source.replace(Regex("\\s+"), " ")
+        val plainQuote = quote.replace(Regex("\\s+"), " ").trim()
+        return plainQuote.isNotBlank() && plainSource.contains(plainQuote)
+    }
+}
+
 internal object Review {
     private const val DAY = 86_400_000L
 
@@ -269,14 +314,148 @@ internal object Review {
         }
     }
 
-    /** 复习页只露出一小段关键内容，完整依据需要用户主动展开。 */
+    /**
+     * 把来源网页常见的 Markdown 标记去掉，保留标题、列表、表格行和公式。
+     * 表格用全角空格分列，引用标记 [ref_n] 和强调符号不进入复习界面。
+     */
+    fun displayText(text: String): String {
+        val normalized = text.replace("\r\n", "\n").replace('\r', '\n').trim()
+        if (normalized.isEmpty()) return ""
+        val ranges = mathRanges(normalized)
+        val values = mutableListOf<String>()
+        val masked = buildString {
+            var last = 0
+            for (range in ranges) {
+                if (range.first > last) append(normalized, last, range.first)
+                append('\uE000').append(values.size).append('\uE001')
+                values += normalized.substring(range.first, range.last + 1)
+                last = range.last + 1
+            }
+            if (last < normalized.length) append(normalized, last, normalized.length)
+        }
+        val tableSeparator = Regex("^:?-{2,}:?$")
+        val horizontalRule = Regex("^(?:-{3,}|\\*{3,}|_{3,})$")
+        val lines = masked.split('\n').mapNotNull { raw ->
+            var line = raw.trim()
+            if (line.isEmpty()) return@mapNotNull ""
+            if (horizontalRule.matches(line)) return@mapNotNull null
+            while (line.startsWith(">")) line = line.removePrefix(">").trimStart()
+            if (line.startsWith("|") && line.count { it == '|' } >= 2) {
+                val body = line.removePrefix("|").let { if (it.endsWith("|")) it.dropLast(1) else it }
+                val cells = body.split('|').map { it.trim() }
+                if (cells.isNotEmpty() && cells.all { it.isNotEmpty() && tableSeparator.matches(it) }) {
+                    return@mapNotNull null
+                }
+                line = cells.joinToString("　")
+            }
+            line.replace(Regex("\\[ref_\\d+\\]"), "")
+                .replace(Regex("\\[([^\\]]+)\\]\\([^)]+\\)"), "$1")
+                .replace("**", "").replace("__", "").replace("`", "")
+                .replace("\\{", "{").replace("\\}", "}")
+                .replace(LATEX_SYMBOL) { match -> LATEX_SYMBOLS[match.groupValues[1]] ?: match.value }
+                .replace(Regex("\\\\left(?![A-Za-z])"), "")
+                .replace(Regex("\\\\right(?![A-Za-z])"), "")
+                .trim()
+        }
+        var cleaned = lines.joinToString("\n").replace(Regex("\\n{3,}"), "\n\n").trim()
+        values.forEachIndexed { index, value -> cleaned = cleaned.replace("\uE000$index\uE001", value) }
+        return cleaned
+    }
+
+    /**
+     * 复习页只露出一小段关键内容，完整依据需要用户主动展开。
+     * 保留原有段落/公式，不在公式中间截断；避免把 LaTeX 的片段露出来。
+     */
     fun brief(text: String, limit: Int = 260): String {
-        val flat = text.replace(Regex("\\s+"), " ").trim()
-        if (flat.length <= limit) return flat
-        val cut = flat.take(limit)
-        val stop = cut.lastIndexOfAny(charArrayOf('。', '；', '！', '？', '.', ';'))
-        return if (stop >= limit / 2) cut.substring(0, stop + 1).trimEnd()
-        else cut.trimEnd().take(limit - 1) + "…"
+        require(limit > 2) { "摘要长度过短。" }
+        val normalized = displayText(text)
+        if (normalized.length <= limit) return normalized
+        val ranges = mathRanges(normalized)
+        var cut = limit
+        var changed = true
+        while (changed) {
+            changed = false
+            for (range in ranges) {
+                if (cut > range.first && cut <= range.last) {
+                    cut = range.first
+                    changed = true
+                }
+            }
+        }
+        if (cut <= 0) {
+            val first = ranges.firstOrNull()
+            if (first != null && first.first == 0) {
+                val end = first.last + 1
+                return normalized.substring(0, end).trimEnd() + if (end < normalized.length) "…" else ""
+            }
+            return normalized.take(limit - 1).trimEnd() + "…"
+        }
+        var boundary = cut
+        var index = cut
+        while (index > limit / 2) {
+            if (normalized[index - 1] in "。；！？.;" && ranges.none { index - 1 in it }) {
+                boundary = index
+                break
+            }
+            index--
+        }
+        val prefix = normalized.substring(0, boundary).trimEnd()
+        return prefix + if (prefix.length < normalized.length) "…" else ""
+    }
+
+    private val MATH_CLOSERS = mapOf("\\[" to "\\]", "\\(" to "\\)")
+
+    private val LATEX_SYMBOLS = mapOf(
+        "subseteq" to "⊆", "subset" to "⊂", "supseteq" to "⊇", "supset" to "⊃",
+        "Leftrightarrow" to "⇔", "leftrightarrow" to "↔", "Rightarrow" to "⇒", "Leftarrow" to "⇐",
+        "rightarrow" to "→", "leftarrow" to "←", "to" to "→", "notin" to "∉", "in" to "∈",
+        "times" to "×", "cdot" to "·", "approx" to "≈", "infty" to "∞", "forall" to "∀", "exists" to "∃",
+        "geq" to "≥", "ge" to "≥", "leq" to "≤", "le" to "≤", "neq" to "≠", "ne" to "≠",
+        "cup" to "∪", "cap" to "∩", "Omega" to "Ω", "Sigma" to "Σ", "Pi" to "Π", "Phi" to "Φ",
+        "Delta" to "Δ", "alpha" to "α", "beta" to "β", "gamma" to "γ", "delta" to "δ", "theta" to "θ",
+        "lambda" to "λ", "mu" to "μ", "pi" to "π", "sigma" to "σ", "phi" to "φ", "omega" to "ω"
+    )
+    private val LATEX_SYMBOL = Regex("\\\\(${LATEX_SYMBOLS.keys.joinToString("|") { Regex.escape(it) }})(?![A-Za-z])")
+
+    /** 找出公式区间；未闭合的公式一直保护到文末，摘要不会切断它。 */
+    private fun mathRanges(text: String): List<IntRange> {
+        val ranges = mutableListOf<IntRange>()
+        var i = 0
+        while (i < text.length) {
+            when {
+                text.startsWith("\u0024\u0024", i) -> {
+                    val end = text.indexOf("\u0024\u0024", i + 2)
+                    if (end >= 0) { ranges += i..(end + 1); i = end + 2 }
+                    else { ranges += i..text.lastIndex; break }
+                }
+                text.startsWith("\\[", i) || text.startsWith("\\(", i) -> {
+                    val opener = text.substring(i, i + 2)
+                    val closer = MATH_CLOSERS.getValue(opener)
+                    val end = text.indexOf(closer, i + 2)
+                    if (end >= 0) { ranges += i..(end + 1); i = end + 2 }
+                    else { ranges += i..text.lastIndex; break }
+                }
+                text[i] == '$' && !escapedAt(text, i) -> {
+                    var end = i + 1
+                    while (end < text.length && text[end] != '\n') {
+                        if (text[end] == '$' && !escapedAt(text, end)) break
+                        end++
+                    }
+                    val closed = end < text.length && text[end] == '$'
+                    ranges += i..(if (closed) end else if (end < text.length) end - 1 else text.lastIndex)
+                    if (closed) i = end + 1 else break
+                }
+                else -> i++
+            }
+        }
+        return ranges
+    }
+
+    private fun escapedAt(text: String, index: Int): Boolean {
+        var slashes = 0
+        var i = index - 1
+        while (i >= 0 && text[i] == '\\') { slashes++; i-- }
+        return slashes % 2 == 1
     }
 
     fun plan(data: StudyData, plan: StudyPlan, today: java.time.LocalDate): List<PlanSession> {

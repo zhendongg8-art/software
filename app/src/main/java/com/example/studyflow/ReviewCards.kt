@@ -31,20 +31,24 @@ internal fun MistakeCard(
             if (mistake.revoked) Text("已删", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(if (detail) mistake.question else MistakeSummary.question(mistake.question),
-            style = MaterialTheme.typography.bodyLarge, maxLines = if (detail) Int.MAX_VALUE else 2,
-            overflow = TextOverflow.Ellipsis)
+        InlineMathText(Review.displayText(mistake.question), style = MaterialTheme.typography.bodyLarge,
+            maxLines = if (detail) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
         if (mistake.cause.isNotBlank()) {
-            Text("错因：${Review.brief(mistake.cause, 120)}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth()) {
+                Text("错因：", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                InlineMathText(Review.brief(mistake.cause, 120),
+                    style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
+                    modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (mistake.correctAnswer.isNotBlank()) {
             Text("正确思路", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(mistake.correctAnswer, style = MaterialTheme.typography.bodyMedium)
+            OriginalText(Review.displayText(mistake.correctAnswer), style = MaterialTheme.typography.bodyMedium)
         }
         if (mistake.example.isNotBlank()) {
             Text("同类例题", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            Text(mistake.example, style = MaterialTheme.typography.bodyMedium)
+            OriginalText(Review.displayText(mistake.example), style = MaterialTheme.typography.bodyMedium)
         }
         if (!hasStudy && !mistake.revoked) {
             StudyOutlinedButton(enabled = vm.busy.isBlank(), onClick = { vm.generateMistakeStudy(mistake) },
@@ -58,8 +62,9 @@ internal fun MistakeCard(
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .55f),
                     shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        if (mistake.quote.isNotBlank()) Text(mistake.quote, style = MaterialTheme.typography.bodySmall)
-                        else Text("请打开材料查看原文。", style = MaterialTheme.typography.bodySmall)
+                        if (mistake.quote.isNotBlank()) {
+                            OriginalText(Review.displayText(mistake.quote), style = MaterialTheme.typography.bodySmall)
+                        } else Text("请打开材料查看原文。", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -71,7 +76,7 @@ internal fun MistakeCard(
         if (detail) {
             if (mistake.wrongAnswer.isNotBlank()) {
                 Text("我的原作答", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text(mistake.wrongAnswer, style = MaterialTheme.typography.bodyMedium)
+                OriginalText(Review.displayText(mistake.wrongAnswer), style = MaterialTheme.typography.bodyMedium)
             }
             if (mistake.errorType.isNotBlank() || mistake.difficulty.isNotBlank()) {
                 Text(listOf(mistake.errorType, mistake.difficulty).filter(String::isNotBlank).joinToString(" · "),
@@ -79,8 +84,4 @@ internal fun MistakeCard(
             }
         }
     }
-}
-
-private object MistakeSummary {
-    fun question(text: String): String = text.lineSequence().joinToString(" ").trim().take(160)
 }
