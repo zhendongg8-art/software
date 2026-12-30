@@ -289,10 +289,11 @@ internal class WorkspaceApi {
                                 waitWithoutLimit: Boolean = false): String =
         withContext(Dispatchers.IO) {
             val connection = connect(endpoint, route, token)
-            if (waitWithoutLimit) connection.connectTimeout = 20_000
+            if (waitWithoutLimit) connection.connectTimeout = 0
             val cancellationHook = connection.disconnectOnCancellation()
             try {
-                if (route == "ai/chat" || route == "documents/extract")
+                if (waitWithoutLimit) connection.readTimeout = 0
+                else if (route == "ai/chat" || route == "documents/extract")
                     connection.readTimeout = 180_000
                 if (route == "ai/rank") connection.readTimeout = 50_000
                 if (route == "ai/transcribe") connection.readTimeout = 510_000

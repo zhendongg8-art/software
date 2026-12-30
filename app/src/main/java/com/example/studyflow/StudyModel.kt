@@ -226,10 +226,10 @@ class StudyModel(application: Application) : AndroidViewModel(application) {
         catalogCollection = true
     }
     internal var reviewCourseId by mutableStateOf(""); private set
-    /** 归纳进程页当前查看的知识点卡片。 */
+    /** 当前打开对话学习的知识卡片。 */
     internal var selectedKnowledgeCardId by mutableStateOf("")
     internal fun openCollection() { page = "资料收集" }
-    /** 从资料收集卡片进入归纳进程页，仅查看原文核对。 */
+    /** 从资料收集卡片进入对话学习，兼容已有页面名称。 */
     internal fun openOriginalProcess(cardId: String) { selectedKnowledgeCardId = cardId; page = "归纳进程" }
     internal fun openCourseReview(courseId: String, tab: String) { reviewCourseId = courseId; page = tab }
     var captureCourse: String = ""
@@ -258,10 +258,6 @@ class StudyModel(application: Application) : AndroidViewModel(application) {
     private val connectivity = runCatching { application.getSystemService(ConnectivityManager::class.java) }.getOrNull()
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { scope.launch { scheduleSync() } }
-    }
-    init {
-        load()
-        connectivity?.registerDefaultNetworkCallback(networkCallback)
     }
     fun load() { scope.launch {
         try {
@@ -305,7 +301,7 @@ class StudyModel(application: Application) : AndroidViewModel(application) {
         reviewChoiceJobs.clear()
         reviewChoices = loadReviewChoices()
         boardSyncJob?.cancelAndJoin()
-        flushBoardCheckpointNow()
+        if (loaded) flushBoardCheckpointNow()
         workspaceGeneration++
         tutoringTarget = null
         queueRun = emptyList()
@@ -915,7 +911,7 @@ class StudyModel(application: Application) : AndroidViewModel(application) {
                 val text = request(
                     "你是高等数学学习助手。使用联网搜索整理指定知识点，提供概念、公式、例题和易错点，明确引用搜索来源。仅整理这个知识点。",
                     "同济大学《高等数学》第七版（上册、下册）。课程高等数学，章节${point.chapter}，小节${point.section}，知识点${point.title}。请搜索并整理学习内容。",
-                    search = true, maxTokens = 1800, operation = "knowledge-search")
+                    search = true, maxTokens = 20000, operation = "knowledge-search")
                 require(owner == account?.accountId) { "账号已切换，请重试。" }
                 val saved = Material(title = point.title, text = text, courseId = TongjiCatalog.courseId,
                     chapter = point.chapter, knowledge = point.title, knowledgeId = point.id,
@@ -2425,6 +2421,11 @@ class StudyModel(application: Application) : AndroidViewModel(application) {
         update { it.copy(courses = if (it.courses.any { c -> c.id == course.id }) it.courses else it.courses + course, materials = it.materials + m, selected = m.id) }
         page = "材料"; inform("已加入预设示例材料；AI 支持仍需真实模型请求。")
     } }
+    // Main.immediate 可在构造期间执行 load，须先完成全部成员初始化。
+    init {
+        load()
+        connectivity?.registerDefaultNetworkCallback(networkCallback)
+    }
     override fun onCleared() {
         connectivity?.unregisterNetworkCallback(networkCallback)
         scope.cancel()

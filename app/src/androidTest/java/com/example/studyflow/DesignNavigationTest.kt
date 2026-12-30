@@ -29,7 +29,7 @@ class DesignNavigationTest {
     private var fontScale by mutableFloatStateOf(1f)
     private lateinit var vm: StudyModel
 
-    private fun launch(empty: Boolean = false, reduceMotion: Boolean = true) {
+    private fun launch(empty: Boolean = false, reduceMotion: Boolean = true, resumeKnowledgeCard: Boolean = false) {
         val app = object : Application() {
             override fun getApplicationInfo() = base.applicationInfo
             override fun getFilesDir() = directory
@@ -48,6 +48,15 @@ class DesignNavigationTest {
         val data = if (empty) StudyData() else StudyData(
             courses = listOf(Course(TongjiCatalog.courseId, "高等数学")), selected = math.id,
             materials = listOf(math, other),
+            knowledgeCards = listOf(KnowledgeCard(id = "knowledge-card", sourceMaterialId = math.id,
+                courseId = TongjiCatalog.courseId, title = "对应关系的判断", summary = "先找到两个集合，再判断对应关系。",
+                suggestedTopicId = first.id)),
+            tutoring = if (resumeKnowledgeCard) listOf(TutoringSession(id = "knowledge-session",
+                materialId = math.id, courseId = math.courseId, topic = first.title, topicId = first.id,
+                question = "对应关系的判断", source = math.text, boardPaused = true, boardAutoAdvance = false,
+                prompts = listOf(TutoringPrompt(text = "两个集合之间建立的关系是什么？", hint = "",
+                    options = listOf("对应关系", "大小关系", "不确定"), correctChoices = listOf(0),
+                    steps = listOf(TeachingStep("先找出两个集合。"), TeachingStep("再看它们的对应规则。")))))) else emptyList(),
             learningIssues = listOf(LearningIssue("issue", TongjiCatalog.courseId, first.id, math.id, "为什么需要对应关系？", now)),
             mistakes = listOf(Mistake(id = "mistake", courseId = TongjiCatalog.courseId, topic = first.title, question = "这个映射为什么不是函数？", cause = "忽略唯一性")),
             plans = listOf(StudyPlan(TongjiCatalog.courseId, "复习函数", 20, 7, today - 8)),
@@ -62,7 +71,8 @@ class DesignNavigationTest {
                 StudyFlowTheme(darkTheme = dark) { StudyFlowApp(vm) }
             }
         }
-        rule.waitUntil(15_000) { vm.loaded }
+        rule.waitUntil(15_000) { vm.loaded || vm.fatal }
+        rule.runOnIdle { assertFalse("Fixture failed to load: ${vm.message}", vm.fatal) }
         rule.waitForIdle()
         Thread.sleep(180) // Wait for the hardware-rendered frame before taking a window screenshot.
     }
@@ -83,6 +93,45 @@ class DesignNavigationTest {
         rule.runOnIdle { models.clear() }
         base.deleteSharedPreferences(fixtureId)
         directory.deleteRecursively()
+    }
+
+    @Test fun knowledgeCardOpensChatAndKeepsSourceAvailable() {
+        launch()
+        rule.runOnIdle { assertEquals("knowledge-card", vm.data.knowledgeCards.single().id) }
+        rule.runOnIdle { vm.page = "资料收集" }
+        rule.onNodeWithText("高等数学").performClick()
+        rule.onNodeWithText("搜索知识点").performTextInput(TongjiCatalog.points.first().title)
+        rule.onNode(hasText(TongjiCatalog.points.first().title) and hasClickAction() and !hasSetTextAction()).performClick()
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("对应关系的判断").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("对应关系的判断").performClick()
+        rule.onNodeWithText("先找到两个集合，再判断对应关系。").assertIsDisplayed()
+        rule.onNodeWithText("开始学习").assertIsDisplayed()
+        rule.onNodeWithText("原文出处").performClick()
+        rule.onNodeWithText("映射是两个集合之间的对应关系。").assertIsDisplayed()
+        rule.onNodeWithText("返回对话").performClick()
+        rule.onNodeWithText("开始学习").assertIsDisplayed()
+        screenshot("knowledge-card-chat")
+        rule.runOnIdle { assertTrue(vm.data.tutoring.isEmpty()) }
+        rule.onNodeWithText("返回").performClick()
+        rule.onNodeWithText("搜索知识点").assertIsDisplayed()
+    }
+
+    @Test fun knowledgeCardRestoresExistingConversationInDarkLargeText() {
+        dark = true
+        fontScale = 1.5f
+        launch(resumeKnowledgeCard = true)
+        rule.runOnIdle { assertEquals("knowledge-session", vm.data.tutoring.single().id) }
+        rule.runOnIdle { vm.openOriginalProcess("knowledge-card") }
+        rule.onNodeWithText("两个集合之间建立的关系是什么？").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("确认选择").assertIsDisplayed()
+        rule.onNodeWithText("开始学习").assertDoesNotExist()
+        rule.onNodeWithText("原文出处").performClick()
+        rule.onNodeWithText("映射是两个集合之间的对应关系。").assertIsDisplayed()
+        rule.onNodeWithText("返回对话").performClick()
+        rule.runOnIdle {
+            assertEquals(1, vm.data.tutoring.size)
+            assertEquals("knowledge-session", vm.data.tutoring.single().id)
+        }
     }
 
     @Test fun threeDestinationsAndTopRightProfileUseExistingRecords() {

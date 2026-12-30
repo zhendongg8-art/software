@@ -312,35 +312,33 @@ internal fun CollectionScreen(vm: StudyModel, onOpenOriginal: (String) -> Unit) 
     }
 }
 
-/** 原文展示：只显示原文，供核对；可带返回按钮在课程学习界面内就地显示。 */
+/** 知识卡片与课程学习共用对话页，并以卡片主题恢复已有学习会话。 */
 @Composable
 internal fun OriginalProcessPane(vm: StudyModel, cardId: String, onBack: (() -> Unit)? = null) {
     val card = vm.data.knowledgeCards.firstOrNull { it.id == cardId }
-    val source = card?.let { c -> vm.data.materials.firstOrNull { it.id == c.sourceMaterialId } }
-    LazyColumn(Modifier.widthIn(max = 720.dp).fillMaxSize(), contentPadding = PaddingValues(24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (onBack != null) StudyTextButton(onClick = onBack) { Text("返回") }
-                Text("归纳进程", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (card == null || source == null) {
-            item { Text("找不到这份原文，可能已被删除。", style = MaterialTheme.typography.bodyMedium) }
-        } else {
-            item { Text(card.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium) }
+    val source = card?.materialIds?.firstNotNullOfOrNull { id ->
+        vm.data.materials.firstOrNull { it.id == id && !it.archived && it.text.isNotBlank() }
+    }
+    val close = onBack ?: vm::navigateBack
+    if (card == null || source == null) {
+        TeachingChatPage(card?.title ?: "知识点学习", close, turnKey = cardId, composer = {}) {
             item {
-                StudyInfoCard(Modifier.fillMaxWidth()) {
-                    Text("原文材料", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    OriginalText(source.text, style = MaterialTheme.typography.bodyLarge)
+                TutoringBubble(true) {
+                    Text(if (card == null) "找不到这张知识卡片。" else "这张卡片的原文暂不可用，请恢复或补充资料后继续学习。")
+                    if (card != null && card.summary.isNotBlank()) OriginalText(card.summary)
                 }
             }
         }
+        return
     }
+    TutoringDialog(vm, source,
+        target = TutoringTarget(materialId = source.id, topicId = card.suggestedTopicId,
+            initialQuestion = card.title),
+        introduction = (listOf(card.summary) + card.points).filter { it.isNotBlank() }.joinToString("\n\n"),
+        close = close)
 }
 
-/** 归纳进程页：纯原文展示，供核对，不放任何操作按钮。 */
+/** 兼容已保存的知识卡片页面入口。 */
 @Composable
 internal fun OriginalProcessScreen(vm: StudyModel, cardId: String) {
     OriginalProcessPane(vm, cardId)

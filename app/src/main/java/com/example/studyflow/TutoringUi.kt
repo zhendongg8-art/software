@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,23 +23,23 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun TutoringDialog(vm: StudyModel, material: Material, initialSessionId: String? = null,
-                            target: TutoringTarget? = null, close: () -> Unit) {
+                            target: TutoringTarget? = null, introduction: String = "", close: () -> Unit) {
+    val question = target?.initialQuestion?.takeIf { it.isNotBlank() }
+        ?: target?.topicId?.let(TongjiCatalog::find)?.title
+        ?: material.knowledge.ifBlank { material.title }
     val matching = run {
         val topicId = target?.topicId?.ifBlank { material.knowledgeId } ?: material.knowledgeId
         val planSessionId = target?.planSessionId.orEmpty()
-        vm.data.tutoring.lastOrNull { !it.finished && it.purpose == (target?.purpose ?: "study") && it.matchesContext(material.id, topicId, planSessionId) }
+        vm.data.tutoring.lastOrNull { !it.finished && it.purpose == (target?.purpose ?: "study") &&
+            it.matchesContext(material.id, topicId, planSessionId) &&
+            (topicId.isNotBlank() || Review.key(it.question) == Review.key(question)) }
             ?: vm.data.tutoring.lastOrNull {
                 target?.purpose != "review" && it.materialId == material.id && (topicId.isBlank() || it.topicId == topicId) &&
                     LearningProgress.mastered(vm.data, it.courseId, topicId)
             }
     }
-    var active by rememberSaveable(material.id, initialSessionId, target?.topicId, target?.planSessionId) {
+    var active by rememberSaveable(material.id, initialSessionId, target?.topicId, target?.planSessionId, question) {
         mutableStateOf(initialSessionId ?: matching?.id)
-    }
-    var question by rememberSaveable(material.id, target?.topicId, target?.initialQuestion) {
-        mutableStateOf(target?.initialQuestion?.ifBlank { null }
-            ?: target?.topicId?.let(TongjiCatalog::find)?.title
-            ?: material.knowledge.ifBlank { material.title })
     }
     val session = vm.demoTutoringSession?.takeIf { it.id == active }
         ?: vm.data.tutoring.firstOrNull { it.id == active }
@@ -57,7 +59,19 @@ internal fun TutoringDialog(vm: StudyModel, material: Material, initialSessionId
         return
     }
 
-    StudyPanel("开始分步学习", close) {
+    TeachingChatPage(question, close, turnKey = material.id to question, sourceText = material.text,
+        composer = {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TutoringStatus(vm)
+                StudyButton(modifier = Modifier.fillMaxWidth(),
+                    enabled = vm.busy.isBlank() && question.isNotBlank() && material.text.isNotBlank(), onClick = {
+                        vm.startTutoring(material.id, question,
+                            planSessionId = target?.planSessionId.orEmpty(),
+                            topicId = target?.topicId ?: material.knowledgeId) { active = it }
+                    }) { Text("开始学习") }
+            }
+        }) {
         if (outstanding != null) item {
             StudyInfoCard(Modifier.fillMaxWidth(), onClick = { active = outstanding.id }) {
                 Text("继续待完成的答案讲解", style = MaterialTheme.typography.titleMedium)
@@ -65,19 +79,14 @@ internal fun TutoringDialog(vm: StudyModel, material: Material, initialSessionId
             }
         }
         item {
-            Text(question, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text(if (target == null) "开始后，AI 会按步骤讲解并通过互动选项检查理解。"
-                else "AI 会按步骤讲解并通过互动选项检查理解，结果同步到今日计划。",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TutoringBubble(false) { OriginalText(question, style = MaterialTheme.typography.bodyLarge) }
         }
         item {
-            Text("AI 会逐步展示讲解、公式和图示，你可以通过选项参与推导。",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            StudyButton(modifier = Modifier.fillMaxWidth(), enabled = vm.busy.isBlank() && question.isNotBlank(), onClick = {
-                vm.startTutoring(material.id, question,
-                    planSessionId = target?.planSessionId.orEmpty(), topicId = target?.topicId ?: material.knowledgeId) { active = it }
-            }) { Text("开始学习") }
-            TutoringStatus(vm)
+            TutoringBubble(true) {
+                if (introduction.isNotBlank()) OriginalText(introduction, style = MaterialTheme.typography.bodyLarge)
+                Text("从这个知识点开始，逐步讲解并通过选项检查理解。",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -101,6 +110,7 @@ private fun TutoringSessionPanel(vm: StudyModel, session: TutoringSession, outst
     if (session.preparing) {
         TeachingChatPage(session.topic.ifBlank { "学习" }, close,
             turnKey = "${session.id}-preparing",
+            sourceText = session.source,
             composer = { TutoringStatus(vm) }) {
             item { TutoringBubble(true) {
                 Text("学习会话已打开", style = MaterialTheme.typography.titleMedium)
@@ -114,6 +124,7 @@ private fun TutoringSessionPanel(vm: StudyModel, session: TutoringSession, outst
     if (session.prompts.isEmpty() && session.review == null && !session.finished) {
         TeachingChatPage(session.topic.ifBlank { "学习" }, close,
             turnKey = "${session.id}-preparation-failed",
+            sourceText = session.source,
             composer = {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     TutoringStatus(vm)
@@ -159,6 +170,7 @@ private fun TutoringSessionPanel(vm: StudyModel, session: TutoringSession, outst
 
     TeachingChatPage(session.topic.ifBlank { "学习" }, close,
         turnKey = "${session.id}-${session.responses.size}-${session.finished}-${session.review != null}",
+        sourceText = session.source,
         composer = {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -353,15 +365,19 @@ internal fun ChoiceSelector(options: List<String>, selected: Set<Int>, enabled: 
 
 @Composable
 internal fun TeachingChatPage(
-    title: String, close: () -> Unit, turnKey: Any?,
+    title: String, close: () -> Unit, turnKey: Any?, sourceText: String = "",
     composer: @Composable () -> Unit,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
 ) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    var viewingSource by rememberSaveable(title) { mutableStateOf(false) }
+    val reduceMotion = LocalVisualPolicy.current?.reduceMotion ?: false
     LaunchedEffect(turnKey) {
         androidx.compose.runtime.withFrameNanos { }
         val count = state.layoutInfo.totalItemsCount
-        if (count > 0) state.animateScrollToItem(count - 1)
+        if (count > 0) {
+            if (reduceMotion) state.scrollToItem(count - 1) else state.animateScrollToItem(count - 1)
+        }
     }
     androidx.compose.ui.window.Dialog(onDismissRequest = close, properties = androidx.compose.ui.window.DialogProperties(
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false
@@ -374,6 +390,7 @@ internal fun TeachingChatPage(
                     Text(title, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
+                    if (sourceText.isNotBlank()) StudyTextButton(onClick = { viewingSource = true }) { Text("原文出处") }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 androidx.compose.foundation.lazy.LazyColumn(
@@ -383,11 +400,19 @@ internal fun TeachingChatPage(
                 Surface(tonalElevation = 2.dp) { composer() }
             }
         }
+        if (viewingSource) AlertDialog(onDismissRequest = { viewingSource = false },
+            title = { Text("原文出处") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OriginalText(sourceText, style = MaterialTheme.typography.bodyLarge)
+                }
+            },
+            confirmButton = { StudyTextButton(onClick = { viewingSource = false }) { Text("返回对话") } })
     }
 }
 
 @Composable
-private fun TutoringBubble(isAi: Boolean, content: @Composable ColumnScope.() -> Unit) {
+internal fun TutoringBubble(isAi: Boolean, content: @Composable ColumnScope.() -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isAi) Arrangement.Start else Arrangement.End) {
         Surface(
             modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(if (isAi) .94f else .84f),

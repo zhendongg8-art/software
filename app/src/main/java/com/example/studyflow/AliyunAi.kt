@@ -69,8 +69,9 @@ class AliyunAi {
         val cancellationHook = connection.disconnectOnCancellation()
         try {
             connection.requestMethod = "POST"; connection.instanceFollowRedirects = false
-            connection.connectTimeout = if (search) 20_000 else 15_000
-            connection.readTimeout = if (search) 120_000 else 180_000
+            // 网络搜索可能需要较长时间，只有用户取消或连接失败时才结束请求。
+            connection.connectTimeout = if (search) 0 else 15_000
+            connection.readTimeout = if (search) 0 else 180_000
             connection.doOutput = true
             connection.setRequestProperty("Authorization", "Bearer $key")
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -128,7 +129,10 @@ class AliyunAi {
             val choice = root.optJSONArray("choices")?.optJSONObject(0)
                 ?: root.optJSONObject("output")?.optJSONArray("choices")?.optJSONObject(0)
                 ?: error("模型返回结构无法识别，请重试。")
-            require(choice.optString("finish_reason") != "length") { "回复被截断，请缩短材料后重试。" }
+            require(choice.optString("finish_reason") != "length") {
+                if (search) "搜索回复达到模型长度上限，请缩小本次搜索范围后重试。"
+                else "回复被截断，请缩短材料后重试。"
+            }
             val rawContent = choice.optJSONObject("message")?.opt("content")
                 ?: choice.optJSONObject("delta")?.opt("content")
                 ?: ""
