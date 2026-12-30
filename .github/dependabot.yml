@@ -1,0 +1,10 @@
+# Dependabot 只读取仓库根目录的 .github/dependabot.yml。
+# 本文件需放在仓库根（当前为 软创/.github/dependabot.yml）才会生效；
+# 若 android 目录独立成仓库，请把 directory 改成 "/"。
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

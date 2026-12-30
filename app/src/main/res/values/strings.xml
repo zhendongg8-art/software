@@ -1,0 +1,46 @@
+<resources>
+    <string name="app_name">StudyFlow</string>
+
+    <!-- 用量统计 -->
+    <string name="ai_usage_title">用量统计</string>
+    <string name="ai_usage_empty">尚无模型请求记录。</string>
+    <string name="ai_usage_today">今日请求 %1$d 次，约 %2$d tokens</string>
+    <string name="ai_usage_today_estimated">（其中 %1$d 次按字符估算）</string>
+    <string name="ai_usage_budget">今日上限 %1$d tokens，用量达到 %2$d 时会提前提醒，达到上限后当天不再发起请求。</string>
+    <string name="ai_usage_week">近 7 天请求 %1$d 次，约 %2$d tokens</string>
+    <string name="ai_usage_operation">%1$s · %2$d 次 · %3$d tokens</string>
+    <string name="ai_usage_backoff">当前处于限流等待，还需 %1$d 秒才能继续请求。</string>
+    <string name="ai_usage_footer">统计只保存在本机，不含学习正文和密钥。额度以百炼账户为准，出现频率或额度受限时会在这里和请求前提示等待时间。</string>
+
+    <!-- 加密备份与恢复 -->
+    <string name="backup_title">加密备份与恢复</string>
+    <string name="backup_intro">备份文件用口令加密（AES-256-GCM），口令不会写入文件或应用数据，请自行保管。备份包含图片与录音附件，恢复先预览再合并，不会删除本机已有记录。</string>
+    <string name="backup_passphrase_label">备份口令（至少 8 位）</string>
+    <string name="backup_export">导出备份</string>
+    <string name="backup_read">读取备份</string>
+    <string name="backup_preview_summary">备份内容：课程 %1$d · 资料 %2$d（本机没有的 %3$d）· 学习卡 %4$d · 会话 %5$d · 错题 %6$d</string>
+    <string name="backup_pending_attachments">将一并恢复 %1$d 个附件文件（已校验大小与校验和）。</string>
+    <string name="backup_missing_attachments">有 %1$d 个附件不在本机也不在备份里（旧格式备份不带附件），恢复后对应图片或录音入口会失效。</string>
+    <string name="backup_apply">恢复并合并</string>
+    <string name="backup_dismiss">放弃恢复</string>
+
+    <!-- 删除与回收站 -->
+    <string name="delete_material_title">删除这份材料？</string>
+    <string name="delete_material_body">将把「%1$s」移入回收站，素材文件和学习记录都保留，30 天内可在「学习记录」的回收站恢复。</string>
+    <string name="delete_material_confirm">移入回收站</string>
+    <string name="delete_material_keep">保留</string>
+    <string name="recycle_bin_title">回收站</string>
+    <string name="recycle_bin_intro">删除的材料保留 30 天，可随时恢复；彻底删除后无法找回。</string>
+    <string name="recycle_bin_restore">恢复</string>
+    <string name="recycle_bin_purge">彻底删除</string>
+    <string name="purge_material_title">彻底删除这份材料？</string>
+    <string name="purge_material_body">将永久删除「%1$s」、相关学习证据和本机素材文件，无法恢复。</string>
+
+    <!-- 每日额度 -->
+    <string name="budget_today_used">今日已用约 %1$d tokens。达到每日上限后当天不再发起模型请求，0 表示不限。</string>
+    <string name="budget_label">每日上限（tokens）</string>
+    <string name="budget_save">保存上限</string>
+
+    <string name="action_close">关闭</string>
+    <string name="action_cancel">取消</string>
+</resources>
